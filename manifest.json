@@ -1,0 +1,18 @@
+{
+  "name": "Đọc Truyện AI - Biên Dịch Gemini",
+  "short_name": "Truyện AI",
+  "description": "Trình đọc và biên dịch truyện convert bằng Gemini AI với từ điển tên riêng, nhớ vị trí đọc và tự động cuộn.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1115",
+  "theme_color": "#0f1115",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
