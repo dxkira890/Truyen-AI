@@ -731,7 +731,7 @@ Quy tắc:
     return output.trim();
   }
 
-  function splitIntoChunks(text, maxChars = 11000) {
+  function splitIntoChunks(text, maxChars = 25000) {
     if (text.length <= maxChars) return [text];
     const paragraphs = text.split(/\n+/);
     const chunks = [];
@@ -750,7 +750,7 @@ Quy tắc:
 
   async function translateChapter(novel, chapter) {
     const sysPrompt = buildSystemPrompt(novel);
-    const chunks = splitIntoChunks(chapter.raw, 11000);
+    const chunks = splitIntoChunks(chapter.raw, 25000);
     const translatedParts = [];
 
     for (let i = 0; i < chunks.length; i++) {
