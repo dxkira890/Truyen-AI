@@ -48,7 +48,13 @@
 
       <div class="section-bar">
         <h2>Danh sách truyện (<span id="novel-count">0</span>)</h2>
-        <button class="btn btn-primary btn-sm" id="btn-new-novel">+ Thêm truyện</button>
+        <div class="btn-row">
+          <label class="btn btn-outline btn-sm file-btn" title="Nhập trực tiếp file .epub hoặc .txt">
+            📂 Nhập EPUB
+            <input type="file" id="input-library-epub" accept=".epub,.txt" hidden />
+          </label>
+          <button class="btn btn-primary btn-sm" id="btn-new-novel">+ Thêm truyện</button>
+        </div>
       </div>
 
       <div id="novel-list" class="novel-list"></div>
@@ -100,6 +106,16 @@
 
       <!-- TAB: IMPORT -->
       <div id="tab-import" class="tab-panel">
+        <div class="card">
+          <h3>📂 Nhập từ file .EPUB / .TXT trên điện thoại</h3>
+          <p class="muted small">Chọn file <code>.epub</code> hoặc <code>.txt</code> đã tải về máy — app tự tách toàn bộ chương vào mục lục mà không cần PC.</p>
+          <label class="btn btn-primary btn-sm file-btn">
+            Chọn file .epub / .txt
+            <input type="file" id="input-novel-epub" accept=".epub,.txt" hidden />
+          </label>
+          <div id="epub-import-status" class="muted small mt-1"></div>
+        </div>
+
         <div class="card">
           <h3>Lấy từ Link Web (Thử nghiệm)</h3>
           <p class="muted small">Dán link chương truyện. Lưu ý: Một số trang bật chống bot Cloudflare hoặc nằm trong vBook sẽ không tải trực tiếp được — khi đó hãy dùng cách dán chữ bên dưới.</p>
@@ -162,6 +178,7 @@
         <div id="reader-chapter-name" class="reader-chapter-name truncate"></div>
       </div>
       <div class="header-actions">
+        <button class="icon-btn" id="btn-reader-tts" title="Nghe truyện (TTS)" aria-label="Nghe truyện">🔊</button>
         <button class="icon-btn" id="btn-reader-toggle-src" title="Xem bản gốc / bản dịch">🔄</button>
         <button class="icon-btn" id="btn-reader-appearance" title="Giao diện đọc">Aa</button>
       </div>
@@ -181,10 +198,22 @@
       </div>
     </article>
 
-    <!-- Auto-scroll Floating Pill (when bars are hidden) -->
+    <!-- Auto-scroll / TTS Floating Pill (when bars are hidden) -->
     <button id="autoscroll-pill" class="autoscroll-pill hidden" title="Bấm để tạm dừng / tiếp tục">
       <span id="autoscroll-pill-text">▶ Đang cuộn</span>
     </button>
+
+    <!-- Quick TOC Side Drawer -->
+    <div id="reader-toc-drawer" class="drawer hidden" role="dialog" aria-modal="true">
+      <div class="drawer-backdrop" id="drawer-backdrop"></div>
+      <div class="drawer-panel">
+        <div class="modal-header">
+          <h3>Mục lục nhanh</h3>
+          <button class="icon-btn" id="btn-close-drawer">✕</button>
+        </div>
+        <div id="drawer-chapter-list" class="drawer-list"></div>
+      </div>
+    </div>
 
     <!-- Bottom Floating Bar -->
     <footer id="reader-bottom-bar" class="reader-bar reader-bottom-bar">
@@ -199,6 +228,24 @@
         <label class="speed-label" for="autoscroll-speed">Tốc độ</label>
         <input type="range" id="autoscroll-speed" min="1" max="15" value="4" />
         <span id="autoscroll-speed-val" class="small muted">4</span>
+        <label class="autonext-toggle" title="Tự chuyển sang chương kế tiếp khi đọc hết">
+          <input type="checkbox" id="chk-auto-next" checked />
+          <span class="small">Tự sang</span>
+        </label>
+      </div>
+
+      <div id="tts-control-row" class="tts-panel hidden">
+        <div class="reader-autoscroll-row">
+          <button class="btn btn-sm btn-primary" id="btn-tts-playpause">⏸ Dừng đọc</button>
+          <label class="speed-label" for="tts-rate">Tốc độ</label>
+          <input type="range" id="tts-rate" min="0.7" max="1.8" step="0.1" value="1.1" />
+          <span id="tts-rate-val" class="small muted">1.1x</span>
+          <button class="btn btn-sm btn-danger" id="btn-tts-stop">Tắt</button>
+        </div>
+        <div class="reader-autoscroll-row">
+          <label class="speed-label" for="tts-voice-select">Giọng đọc</label>
+          <select id="tts-voice-select" class="tts-voice-select"></select>
+        </div>
       </div>
 
       <div class="reader-nav-row">
@@ -268,6 +315,14 @@
           <input type="range" id="range-line-height" min="1.3" max="2.3" step="0.1" value="1.7" />
         </div>
         <div class="form-group">
+          <label>Khoảng cách đoạn: <span id="val-para-gap">0.75</span>em</label>
+          <input type="range" id="range-para-gap" min="0.4" max="1.4" step="0.05" value="0.75" />
+        </div>
+        <div class="form-group">
+          <label>Độ sáng chữ (Giảm chói đêm): <span id="val-brightness">95</span>%</label>
+          <input type="range" id="range-brightness" min="55" max="100" step="5" value="95" />
+        </div>
+        <div class="form-group">
           <label for="select-font-family">Kiểu chữ</label>
           <select id="select-font-family">
             <option value="sans">Không chân (Mặc định dễ đọc)</option>
@@ -305,6 +360,13 @@
         <div class="form-group">
           <label for="setting-custom-prompt">Yêu cầu thêm cho AI (Tùy chọn)</label>
           <textarea id="setting-custom-prompt" rows="3" placeholder="VD: Không tóm tắt, giữ nguyên xưng hô huynh/muội, bỏ các câu quảng cáo cuối chương..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="autonext-toggle">
+            <input type="checkbox" id="setting-pretranslate" checked />
+            <span>⚡ Tự dịch ngầm chương kế tiếp khi đang đọc</span>
+          </label>
+          <p class="muted small">Khi bạn đọc tới 25% chương hiện tại, app tự dịch sẵn chương tiếp theo để bấm sang là đọc ngay không phải chờ.</p>
         </div>
         <div class="form-group">
           <label for="setting-cloud-url">Link đồng bộ Cloud (library.json)</label>

@@ -25,8 +25,14 @@
     theme: 'dark',
     fontSize: 18,
     lineHeight: 1.7,
+    paraGap: 0.75,
+    brightness: 95,
     fontFamily: 'sans',
     autoScrollSpeed: 4,
+    autoNext: true,
+    preTranslateNext: true,
+    ttsRate: 1.1,
+    ttsVoiceURI: '',
     lastNovelId: null,
     lastChapterId: null
   };
@@ -42,6 +48,7 @@
     barsVisible: true,
     batchCancel: false,
     batchRunning: false,
+    preTranslatingId: null,
     autoScroll: {
       active: false,
       pausedByUser: false,
@@ -50,7 +57,15 @@
       rafId: null,
       lastTime: 0,
       accumulator: 0,
+      autoNextTimer: null,
       wakeLock: null
+    },
+    tts: {
+      active: false,
+      paused: false,
+      nodes: [],
+      index: 0,
+      utterance: null
     }
   };
 
@@ -308,6 +323,8 @@
     const root = document.documentElement.style;
     root.setProperty('--reader-size', `${settings.fontSize}px`);
     root.setProperty('--reader-lh', String(settings.lineHeight));
+    root.setProperty('--reader-para-gap', `${settings.paraGap}em`);
+    root.setProperty('--reader-brightness', String((settings.brightness || 95) / 100));
     root.setProperty(
       '--reader-font',
       settings.fontFamily === 'serif'
@@ -322,7 +339,14 @@
     $('val-font-size').textContent = settings.fontSize;
     $('range-line-height').value = settings.lineHeight;
     $('val-line-height').textContent = settings.lineHeight;
+    $('range-para-gap').value = settings.paraGap;
+    $('val-para-gap').textContent = settings.paraGap;
+    $('range-brightness').value = settings.brightness;
+    $('val-brightness').textContent = settings.brightness;
     $('select-font-family').value = settings.fontFamily;
+    $('chk-auto-next').checked = Boolean(settings.autoNext);
+    $('tts-rate').value = settings.ttsRate;
+    $('tts-rate-val').textContent = `${settings.ttsRate}x`;
   }
 
   function switchView(viewId) {
@@ -330,6 +354,8 @@
     $(viewId).classList.add('active');
     if (viewId !== 'view-reader') {
       stopAutoScroll();
+      stopTTS();
+      closeTocDrawer();
     }
   }
 
@@ -479,6 +505,162 @@
   }
 
   // =========================================================================
+  // 4B. PURE-JS BROWSER EPUB PARSER (ZERO EXTERNAL DEPENDENCIES)
+  // =========================================================================
+  async function unzipEntries(arrayBuffer) {
+    const view = new DataView(arrayBuffer);
+    const bytes = new Uint8Array(arrayBuffer);
+    const len = bytes.length;
+
+    // Find End of Central Directory (0x06054b50)
+    let eocdPos = -1;
+    const minPos = Math.max(0, len - 65557);
+    for (let i = len - 22; i >= minPos; i--) {
+      if (view.getUint32(i, true) === 0x06054b50) {
+        eocdPos = i;
+        break;
+      }
+    }
+    if (eocdPos === -1) throw new Error('File không phải định dạng ZIP/EPUB hợp lệ');
+
+    const totalEntries = view.getUint16(eocdPos + 10, true);
+    const cdOffset = view.getUint32(eocdPos + 16, true);
+    const decoder = new TextDecoder('utf-8');
+    const entries = new Map();
+
+    let pos = cdOffset;
+    for (let i = 0; i < totalEntries; i++) {
+      if (view.getUint32(pos, true) !== 0x02014b50) break;
+      const method = view.getUint16(pos + 10, true);
+      const compSize = view.getUint32(pos + 20, true);
+      const nameLen = view.getUint16(pos + 28, true);
+      const extraLen = view.getUint16(pos + 30, true);
+      const commentLen = view.getUint16(pos + 32, true);
+      const localOffset = view.getUint32(pos + 42, true);
+      const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+      entries.set(name, { method, compSize, localOffset });
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
+
+    async function readText(name) {
+      const entry = entries.get(name);
+      if (!entry) return null;
+      const lNameLen = view.getUint16(entry.localOffset + 26, true);
+      const lExtraLen = view.getUint16(entry.localOffset + 28, true);
+      const dataStart = entry.localOffset + 30 + lNameLen + lExtraLen;
+      const slice = bytes.subarray(dataStart, dataStart + entry.compSize);
+
+      if (entry.method === 0) {
+        return decoder.decode(slice);
+      }
+      if (entry.method === 8) {
+        if (typeof DecompressionStream === 'undefined') {
+          throw new Error('Trình duyệt quá cũ không hỗ trợ giải nén EPUB (DecompressionStream)');
+        }
+        const ds = new DecompressionStream('deflate-raw');
+        const stream = new Blob([slice]).stream().pipeThrough(ds);
+        const buf = await new Response(stream).arrayBuffer();
+        return decoder.decode(buf);
+      }
+      throw new Error(`Không hỗ trợ phương thức nén ZIP (${entry.method})`);
+    }
+
+    return { names: Array.from(entries.keys()), readText };
+  }
+
+  function normalizeZipPath(baseDir, relHref) {
+    const cleanHref = decodeURIComponent(relHref.split('#')[0]);
+    const combined = baseDir ? `${baseDir}/${cleanHref}` : cleanHref;
+    const parts = [];
+    for (const seg of combined.split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') parts.pop();
+      else parts.push(seg);
+    }
+    return parts.join('/');
+  }
+
+  async function parseEpubFile(file) {
+    const buf = await file.arrayBuffer();
+    const zip = await unzipEntries(buf);
+    const parser = new DOMParser();
+
+    let bookTitle = file.name.replace(/\.epub$/i, '');
+    let spinePaths = [];
+
+    const containerXml = await zip.readText('META-INF/container.xml');
+    if (containerXml) {
+      const cDoc = parser.parseFromString(containerXml, 'application/xml');
+      const rootfile = cDoc.querySelector('rootfile');
+      const opfPath = rootfile?.getAttribute('full-path');
+      if (opfPath) {
+        const opfXml = await zip.readText(opfPath);
+        if (opfXml) {
+          const opfDoc = parser.parseFromString(opfXml, 'application/xml');
+          const titleNode = opfDoc.querySelector('title');
+          if (titleNode?.textContent?.trim()) bookTitle = titleNode.textContent.trim();
+
+          const opfDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
+          const manifest = new Map();
+          opfDoc.querySelectorAll('manifest > item').forEach((item) => {
+            const id = item.getAttribute('id');
+            const href = item.getAttribute('href');
+            if (id && href) manifest.set(id, normalizeZipPath(opfDir, href));
+          });
+          opfDoc.querySelectorAll('spine > itemref').forEach((ref) => {
+            const target = manifest.get(ref.getAttribute('idref'));
+            if (target) spinePaths.push(target);
+          });
+        }
+      }
+    }
+
+    if (spinePaths.length === 0) {
+      spinePaths = zip.names.filter((n) => /\.(xhtml|html|htm)$/i.test(n)).sort();
+    }
+
+    const chapters = [];
+    let idx = 1;
+    for (const path of spinePaths) {
+      const htmlText = await zip.readText(path);
+      if (!htmlText) continue;
+      const doc = parser.parseFromString(htmlText, 'text/html');
+      doc.querySelectorAll('script, style, nav').forEach((el) => el.remove());
+
+      const headingEl = doc.querySelector('h1, h2, h3');
+      const heading = headingEl ? headingEl.textContent.trim() : '';
+      const target = doc.body || doc.documentElement;
+      target.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+      target.querySelectorAll('p, div, h1, h2, h3, li').forEach((el) => el.append('\n'));
+
+      let body = (target.textContent || '')
+        .replace(/[ \t]+/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+
+      if (body.length < 300) continue;
+      const chapTitle = heading || `Chương ${idx}`;
+      const lowerTitle = chapTitle.toLowerCase();
+      if (
+        lowerTitle === 'table of contents' ||
+        lowerTitle === 'contents' ||
+        lowerTitle === 'mục lục' ||
+        lowerTitle === 'cover' ||
+        lowerTitle === bookTitle.toLowerCase()
+      ) {
+        continue;
+      }
+      if (body.startsWith(chapTitle)) {
+        body = body.slice(chapTitle.length).trim();
+      }
+      chapters.push({ title: chapTitle, raw: body });
+      idx++;
+    }
+
+    return { title: bookTitle, chapters };
+  }
+
+  // =========================================================================
   // 5. GEMINI API TRANSLATOR
   // =========================================================================
   function buildSystemPrompt(novel) {
@@ -494,7 +676,7 @@
       : '';
 
     return `Bạn là một biên tập viên dịch thuật tiểu thuyết mạng chuyên nghiệp.
-Nhiệm vụ: Biên dịch / biên tập lại đoạn truyện convert tiếng Việt (hoặc tiếng Trung) dưới đây thành văn phong tiếng Việt mượt mà, tự nhiên, dễ đọc, đúng ngữ pháp.
+Nhiệm vụ: Dịch / biên tập lại đoạn truyện dưới đây (có thể là tiếng Anh, tiếng Trung hoặc bản convert tiếng Việt) sang tiếng Việt mượt mà, tự nhiên, dễ đọc, đúng ngữ pháp.
 Quy tắc:
 1. ${genreRule}
 2. Giữ nguyên toàn bộ tình tiết, hội thoại, ý nghĩa gốc. Tuyệt đối KHÔNG tóm tắt, KHÔNG cắt xén nội dung.
@@ -576,9 +758,44 @@ Quy tắc:
       translatedParts.push(part);
     }
 
-    chapter.translated = translatedParts.join('\n\n');
+    let fullTranslated = translatedParts.join('\n\n').trim();
+    const lines = fullTranslated.split('\n');
+    if (lines.length > 0) {
+      const firstClean = lines[0].replace(/^[#*\s]+|[*\s]+$/g, '').trim();
+      if (/^(?:Chương|Hồi|Chapter)\s*\d+/i.test(firstClean) && firstClean.length <= 120) {
+        chapter.title = firstClean;
+        fullTranslated = lines.slice(1).join('\n').trimStart();
+      }
+    }
+
+    chapter.translated = fullTranslated;
     chapter.translatedAt = Date.now();
     await dbSaveNovel(novel);
+  }
+
+  async function maybePreTranslateNextChapter() {
+    if (!settings.preTranslateNext || !settings.apiKey || state.batchRunning) return;
+    if (!$('view-reader').classList.contains('active')) return;
+    const novel = getNovel(state.currentNovelId);
+    if (!novel) return;
+    const idx = novel.chapters.findIndex((c) => c.id === state.currentChapterId);
+    if (idx < 0 || idx >= novel.chapters.length - 1) return;
+
+    const nextChap = novel.chapters[idx + 1];
+    if (!nextChap || nextChap.translated) return;
+    if (state.preTranslatingId === nextChap.id) return;
+
+    state.preTranslatingId = nextChap.id;
+    try {
+      await translateChapter(novel, nextChap);
+      showToast(`⚡ Đã dịch sẵn chương sau: ${nextChap.title}`, 2200);
+    } catch {
+      // Fail silently in background so reading is never interrupted
+    } finally {
+      if (state.preTranslatingId === nextChap.id) {
+        state.preTranslatingId = null;
+      }
+    }
   }
 
   // =========================================================================
@@ -761,13 +978,13 @@ Quy tắc:
     switchView('view-reader');
     setBarsVisible(true);
 
-    // Restore exact scroll position (prefer sync localStorage mirror if newer/present)
+    // Restore exact scroll position (if >= 98% done, start fresh from top)
     requestAnimationFrame(() => {
       const scroller = $('reader-scroll-area');
       const maxScroll = scroller.scrollHeight - scroller.clientHeight;
       const syncProg = getProgressSync(novel.id, chap.id);
       const savedPct = syncProg ? syncProg.scrollPercent : (chap.scrollPercent || 0);
-      if (maxScroll > 0 && savedPct > 0) {
+      if (maxScroll > 0 && savedPct > 0 && savedPct < 0.98) {
         scroller.scrollTop = Math.round(savedPct * maxScroll);
       } else {
         scroller.scrollTop = 0;
@@ -873,8 +1090,21 @@ Quy tắc:
           state.autoScroll.accumulator -= px;
           scroller.scrollTop += px;
         }
-        // Stop automatically at bottom
+        // At bottom: auto-next chapter if enabled, else stop
         if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
+          const novel = getNovel(state.currentNovelId);
+          const idx = novel ? novel.chapters.findIndex((c) => c.id === state.currentChapterId) : -1;
+          const hasNext = novel && idx >= 0 && idx < novel.chapters.length - 1;
+          if (settings.autoNext && hasNext) {
+            state.autoScroll.pausedByUser = true;
+            showToast('Hết chương! Tự chuyển chương sau trong 3 giây...', 2800);
+            clearTimeout(state.autoScroll.autoNextTimer);
+            state.autoScroll.autoNextTimer = setTimeout(() => {
+              if (!state.autoScroll.active) return;
+              navigateChapter(1, { keepAutoScroll: true });
+            }, 3000);
+            return;
+          }
           stopAutoScroll();
           showToast('Đã cuộn đến cuối chương');
           return;
@@ -892,14 +1122,20 @@ Quy tắc:
     state.autoScroll.pausedByUser = false;
     state.autoScroll.touching = false;
     clearTimeout(state.autoScroll.resumeTimer);
+    clearTimeout(state.autoScroll.autoNextTimer);
     cancelAnimationFrame(state.autoScroll.rafId);
-    releaseWakeLock();
+    if (!state.tts.active) releaseWakeLock();
     $('btn-toggle-autoscroll').textContent = '▶ Tự cuộn';
     updateAutoScrollPill();
   }
 
   function updateAutoScrollPill() {
     const pill = $('autoscroll-pill');
+    if (state.tts.active && !state.barsVisible) {
+      pill.classList.remove('hidden');
+      $('autoscroll-pill-text').textContent = state.tts.paused ? '🔊 Tiếp tục nghe' : '⏸ Đang đọc';
+      return;
+    }
     if (state.autoScroll.active && !state.barsVisible) {
       pill.classList.remove('hidden');
       $('autoscroll-pill-text').textContent = state.autoScroll.pausedByUser ? '▶ Tiếp tục cuộn' : '⏸ Đang cuộn';
@@ -908,14 +1144,253 @@ Quy tắc:
     }
   }
 
-  function navigateChapter(delta) {
-    saveCurrentScrollPosition();
+  // =========================================================================
+  // 8B. QUICK TOC DRAWER & TTS (NGHE TRUYỆN)
+  // =========================================================================
+  function openTocDrawer() {
+    const novel = getNovel(state.currentNovelId);
+    if (!novel) return;
+    const listEl = $('drawer-chapter-list');
+    listEl.innerHTML = '';
+    (novel.chapters || []).forEach((chap, idx) => {
+      const isCur = chap.id === state.currentChapterId;
+      const item = document.createElement('div');
+      item.className = `drawer-item truncate ${isCur ? 'is-current' : ''}`;
+      item.textContent = `${idx + 1}. ${chap.title}`;
+      item.addEventListener('click', () => {
+        closeTocDrawer();
+        if (!isCur) {
+          saveCurrentScrollPosition(true);
+          stopAutoScroll();
+          stopTTS();
+          openReader(novel.id, chap.id);
+        }
+      });
+      listEl.appendChild(item);
+    });
+    $('reader-toc-drawer').classList.remove('hidden');
+    requestAnimationFrame(() => {
+      const activeItem = listEl.querySelector('.is-current');
+      if (activeItem) activeItem.scrollIntoView({ block: 'center' });
+    });
+  }
+
+  function closeTocDrawer() {
+    $('reader-toc-drawer').classList.add('hidden');
+  }
+
+  function populateTTSVoices() {
+    const sel = $('tts-voice-select');
+    if (!sel || !('speechSynthesis' in window)) return;
+    const allVoices = window.speechSynthesis.getVoices() || [];
+    const viVoices = allVoices.filter(
+      (v) => (v.lang && v.lang.toLowerCase().startsWith('vi')) || (v.name && v.name.toLowerCase().includes('viet'))
+    );
+    const list = viVoices.length > 0 ? viVoices : allVoices.slice(0, 10);
+    sel.innerHTML = '';
+    if (list.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'Mặc định hệ thống (Tiếng Việt)';
+      sel.appendChild(opt);
+      return;
+    }
+    list.forEach((v) => {
+      const opt = document.createElement('option');
+      opt.value = v.voiceURI;
+      opt.textContent = `${v.name} (${v.lang})`;
+      sel.appendChild(opt);
+    });
+    if (settings.ttsVoiceURI && list.some((v) => v.voiceURI === settings.ttsVoiceURI)) {
+      sel.value = settings.ttsVoiceURI;
+    } else if (list[0]) {
+      sel.value = list[0].voiceURI;
+    }
+  }
+
+  function pickVietnameseVoice() {
+    const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+    if (settings.ttsVoiceURI) {
+      const chosen = voices.find((v) => v.voiceURI === settings.ttsVoiceURI);
+      if (chosen) return chosen;
+    }
+    return (
+      voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('vi')) ||
+      voices.find((v) => v.name && v.name.toLowerCase().includes('viet')) ||
+      null
+    );
+  }
+
+  function updateMediaSession(isPlaying) {
+    if (!('mediaSession' in navigator)) return;
+    const novel = getNovel(state.currentNovelId);
+    const chap = getChapter(novel, state.currentChapterId);
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: chap ? chap.title : 'Truyện AI',
+        artist: novel ? novel.title : 'Đọc Truyện AI'
+      });
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+      navigator.mediaSession.setActionHandler('play', () => {
+        if (state.tts.active && state.tts.paused) togglePauseTTS();
+        else if (!state.tts.active) startTTS(false);
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        if (state.tts.active && !state.tts.paused) togglePauseTTS();
+      });
+      navigator.mediaSession.setActionHandler('previoustrack', () => navigateChapter(-1, { keepTTS: state.tts.active }));
+      navigator.mediaSession.setActionHandler('nexttrack', () => navigateChapter(1, { keepTTS: state.tts.active }));
+    } catch {
+      // Ignore unsupported mediaSession actions
+    }
+  }
+
+  function findFirstVisibleNodeIndex(nodes) {
+    const scroller = $('reader-scroll-area');
+    const topEdge = scroller.getBoundingClientRect().top + 50;
+    for (let i = 0; i < nodes.length; i++) {
+      const rect = nodes[i].getBoundingClientRect();
+      if (rect.bottom > topEdge) return i;
+    }
+    return 0;
+  }
+
+  function clearTTSHighlight() {
+    document.querySelectorAll('#reader-body .tts-active').forEach((el) => el.classList.remove('tts-active'));
+  }
+
+  function speakNextParagraph(needsCancel = false) {
+    if (!state.tts.active || state.tts.paused) return;
+    if (state.tts.index >= state.tts.nodes.length) {
+      clearTTSHighlight();
+      const novel = getNovel(state.currentNovelId);
+      const idx = novel ? novel.chapters.findIndex((c) => c.id === state.currentChapterId) : -1;
+      const hasNext = novel && idx >= 0 && idx < novel.chapters.length - 1;
+      if (settings.autoNext && hasNext) {
+        showToast('Đọc xong chương! Chuyển sang chương sau...');
+        navigateChapter(1, { keepTTS: true });
+      } else {
+        stopTTS();
+        showToast('Đã đọc hết chương');
+      }
+      return;
+    }
+
+    const node = state.tts.nodes[state.tts.index];
+    const text = (node.textContent || '').trim();
+    if (!text) {
+      state.tts.index++;
+      speakNextParagraph(needsCancel);
+      return;
+    }
+
+    clearTTSHighlight();
+    node.classList.add('tts-active');
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'vi-VN';
+    utter.rate = settings.ttsRate || 1.1;
+    const viVoice = pickVietnameseVoice();
+    if (viVoice) utter.voice = viVoice;
+
+    utter.onend = () => {
+      if (!state.tts.active || state.tts.paused) return;
+      state.tts.index++;
+      speakNextParagraph(false);
+    };
+    utter.onerror = (ev) => {
+      if (ev.error === 'interrupted' || ev.error === 'canceled') return;
+      stopTTS();
+      showToast('Không thể phát giọng đọc trên trình duyệt này');
+    };
+
+    state.tts.utterance = utter;
+    if (needsCancel) {
+      window.speechSynthesis.cancel();
+      // Small delay prevents Android Chromium from swallowing speak() right after cancel()
+      setTimeout(() => {
+        if (state.tts.active && !state.tts.paused && state.tts.utterance === utter) {
+          window.speechSynthesis.speak(utter);
+        }
+      }, 60);
+    } else {
+      window.speechSynthesis.speak(utter);
+    }
+  }
+
+  function startTTS(fromStart = false) {
+    if (!('speechSynthesis' in window)) {
+      showToast('Trình duyệt không hỗ trợ đọc giọng nói (TTS)');
+      return;
+    }
+    stopAutoScroll();
+    const nodes = Array.from(document.querySelectorAll('#reader-body p, #reader-body .quote-line'));
+    if (nodes.length === 0) return;
+
+    state.tts.active = true;
+    state.tts.paused = false;
+    state.tts.nodes = nodes;
+    state.tts.index = fromStart ? 0 : findFirstVisibleNodeIndex(nodes);
+
+    $('tts-control-row').classList.remove('hidden');
+    $('btn-tts-playpause').textContent = '⏸ Dừng đọc';
+    populateTTSVoices();
+    requestWakeLock();
+    updateMediaSession(true);
+    updateAutoScrollPill();
+    speakNextParagraph(true);
+  }
+
+  function togglePauseTTS() {
+    if (!state.tts.active) return;
+    if (state.tts.paused) {
+      state.tts.paused = false;
+      $('btn-tts-playpause').textContent = '⏸ Dừng đọc';
+      updateMediaSession(true);
+      updateAutoScrollPill();
+      speakNextParagraph(true);
+    } else {
+      state.tts.paused = true;
+      window.speechSynthesis.cancel();
+      $('btn-tts-playpause').textContent = '▶ Tiếp tục';
+      updateMediaSession(false);
+      updateAutoScrollPill();
+    }
+  }
+
+  function stopTTS() {
+    state.tts.active = false;
+    state.tts.paused = false;
+    state.tts.nodes = [];
+    state.tts.utterance = null;
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    clearTTSHighlight();
+    $('tts-control-row').classList.add('hidden');
+    if (!state.autoScroll.active) releaseWakeLock();
+    if ('mediaSession' in navigator) {
+      try { navigator.mediaSession.playbackState = 'none'; } catch {}
+    }
+    updateAutoScrollPill();
+  }
+
+  function navigateChapter(delta, opts = {}) {
+    saveCurrentScrollPosition(true);
     const novel = getNovel(state.currentNovelId);
     if (!novel) return;
     const idx = novel.chapters.findIndex((c) => c.id === state.currentChapterId);
     const nextIdx = idx + delta;
     if (nextIdx >= 0 && nextIdx < novel.chapters.length) {
+      if (!opts.keepAutoScroll) stopAutoScroll();
+      if (!opts.keepTTS) stopTTS();
       openReader(novel.id, novel.chapters[nextIdx].id);
+      if (opts.keepAutoScroll) {
+        requestAnimationFrame(() => startAutoScroll());
+      } else if (opts.keepTTS) {
+        setTimeout(() => startTTS(true), 400);
+      }
     }
   }
 
@@ -946,6 +1421,7 @@ Quy tắc:
         $('setting-custom-model').classList.remove('hidden');
       }
       $('setting-custom-prompt').value = settings.customPrompt || '';
+      $('setting-pretranslate').checked = Boolean(settings.preTranslateNext);
       $('setting-cloud-url').value = settings.cloudSyncUrl || './data/library.json';
       openModal('modal-settings');
     };
@@ -965,6 +1441,7 @@ Quy tắc:
           ? $('setting-custom-model').value.trim() || 'gemini-3.5-flash'
           : selModel;
       settings.customPrompt = $('setting-custom-prompt').value.trim();
+      settings.preTranslateNext = $('setting-pretranslate').checked;
       settings.cloudSyncUrl = $('setting-cloud-url').value.trim() || './data/library.json';
       saveSettings();
       closeModal('modal-settings');
@@ -1005,6 +1482,88 @@ Quy tắc:
         showToast(`Đã khôi phục ${parsed.novels.length} truyện`);
       } catch (err) {
         showToast(`Lỗi nhập sao lưu: ${err.message}`, 3500);
+      }
+      e.target.value = '';
+    });
+
+    // Import EPUB / TXT directly from Library View (creates new novel)
+    $('input-library-epub').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      showToast('Đang đọc file truyện, vui lòng chờ...', 3000);
+      try {
+        let parsedTitle = file.name.replace(/\.(epub|txt)$/i, '');
+        let parsedChapters = [];
+        if (/\.epub$/i.test(file.name)) {
+          const res = await parseEpubFile(file);
+          parsedTitle = res.title;
+          parsedChapters = res.chapters;
+        } else {
+          const text = await file.text();
+          parsedChapters = splitChapters(text, 'Chương 1');
+        }
+        if (parsedChapters.length === 0) throw new Error('Không tìm thấy chương nào trong file');
+
+        const newNovel = {
+          id: uid(),
+          title: parsedTitle,
+          genre: 'sat-nghia',
+          chapters: parsedChapters.map((c, idx) => ({
+            id: `ch-${String(idx + 1).padStart(4, '0')}`,
+            title: c.title || `Chương ${idx + 1}`,
+            raw: c.raw,
+            translated: '',
+            scrollPercent: 0
+          })),
+          glossary: [],
+          lastChapterId: null,
+          updatedAt: Date.now()
+        };
+        await dbSaveNovel(newNovel);
+        state.novels = await dbGetAllNovels();
+        renderLibrary();
+        openNovelDetail(newNovel.id);
+        showToast(`📂 Đã nhập "${parsedTitle}" (${parsedChapters.length} chương)!`, 3500);
+      } catch (err) {
+        showToast(`Lỗi nhập file: ${err.message}`, 4000);
+      }
+      e.target.value = '';
+    });
+
+    // Import EPUB / TXT into current novel
+    $('input-novel-epub').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      const novel = getNovel(state.currentNovelId);
+      if (!file || !novel) return;
+      $('epub-import-status').textContent = 'Đang giải nén và tách chương...';
+      try {
+        let parsedChapters = [];
+        if (/\.epub$/i.test(file.name)) {
+          const res = await parseEpubFile(file);
+          parsedChapters = res.chapters;
+        } else {
+          const text = await file.text();
+          parsedChapters = splitChapters(text, `Chương ${(novel.chapters?.length || 0) + 1}`);
+        }
+        if (parsedChapters.length === 0) throw new Error('Không tách được chương nào');
+
+        const base = novel.chapters.length;
+        novel.chapters.push(
+          ...parsedChapters.map((c, idx) => ({
+            id: `ch-${String(base + idx + 1).padStart(4, '0')}-${uid().slice(-3)}`,
+            title: c.title || `Chương ${base + idx + 1}`,
+            raw: c.raw,
+            translated: '',
+            scrollPercent: 0
+          }))
+        );
+        await dbSaveNovel(novel);
+        renderChaptersTab(novel);
+        document.querySelector('.tab[data-tab="chapters"]').click();
+        $('epub-import-status').textContent = '';
+        showToast(`📂 Đã thêm ${parsedChapters.length} chương vào mục lục!`, 3500);
+      } catch (err) {
+        $('epub-import-status').textContent = `❌ ${err.message}`;
       }
       e.target.value = '';
     });
@@ -1251,12 +1810,40 @@ Quy tắc:
 
     // Reader controls
     $('btn-reader-back').addEventListener('click', () => {
-      saveCurrentScrollPosition();
+      saveCurrentScrollPosition(true);
       openNovelDetail(state.currentNovelId);
     });
-    $('btn-reader-toc').addEventListener('click', () => {
-      saveCurrentScrollPosition();
-      openNovelDetail(state.currentNovelId);
+    $('btn-reader-toc').addEventListener('click', openTocDrawer);
+    $('btn-close-drawer').addEventListener('click', closeTocDrawer);
+    $('drawer-backdrop').addEventListener('click', closeTocDrawer);
+
+    $('btn-reader-tts').addEventListener('click', () => {
+      if (state.tts.active) stopTTS();
+      else startTTS(false);
+    });
+    $('btn-tts-playpause').addEventListener('click', togglePauseTTS);
+    $('btn-tts-stop').addEventListener('click', stopTTS);
+    $('tts-rate').addEventListener('input', (e) => {
+      settings.ttsRate = Number(e.target.value);
+      $('tts-rate-val').textContent = `${settings.ttsRate}x`;
+      saveSettings();
+      if (state.tts.active && !state.tts.paused) {
+        speakNextParagraph(true);
+      }
+    });
+    $('tts-voice-select').addEventListener('change', (e) => {
+      settings.ttsVoiceURI = e.target.value;
+      saveSettings();
+      if (state.tts.active && !state.tts.paused) {
+        speakNextParagraph(true);
+      }
+    });
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener('voiceschanged', populateTTSVoices);
+    }
+    $('chk-auto-next').addEventListener('change', (e) => {
+      settings.autoNext = e.target.checked;
+      saveSettings();
     });
 
     $('btn-reader-toggle-src').addEventListener('click', () => {
@@ -1272,30 +1859,54 @@ Quy tắc:
 
     $('btn-reader-appearance').addEventListener('click', () => openModal('modal-appearance'));
 
-    // Tap reading area to toggle floating bars
+    // Tap reading area: if TTS active & tapped a paragraph -> jump TTS there; else toggle floating bars
     $('reader-content-wrap').addEventListener('click', (e) => {
       if (e.target.closest('button')) return;
+      if (state.tts.active) {
+        const tappedNode = e.target.closest('#reader-body p, #reader-body .quote-line');
+        if (tappedNode) {
+          const idx = state.tts.nodes.indexOf(tappedNode);
+          if (idx !== -1) {
+            state.tts.index = idx;
+            state.tts.paused = false;
+            $('btn-tts-playpause').textContent = '⏸ Dừng đọc';
+            updateMediaSession(true);
+            updateAutoScrollPill();
+            speakNextParagraph(true);
+            return;
+          }
+        }
+      }
       setBarsVisible(!state.barsVisible);
     });
 
-    // Scroll position tracking (fast sync mirror + debounced IndexedDB save)
+    // Horizontal swipe left/right to switch chapters
+    let swipeStartX = 0;
+    let swipeStartY = 0;
+    let swipeStartTime = 0;
     const scroller = $('reader-scroll-area');
-    scroller.addEventListener('scroll', () => {
-      updateReaderProgressUI();
-      saveCurrentScrollPosition(false);
-      clearTimeout(scrollSaveTimer);
-      scrollSaveTimer = setTimeout(() => saveCurrentScrollPosition(true), 800);
-    }, { passive: true });
-
-    // Pause auto-scroll temporarily while finger is touching screen
-    scroller.addEventListener('touchstart', () => {
+    scroller.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        swipeStartX = e.touches[0].clientX;
+        swipeStartY = e.touches[0].clientY;
+        swipeStartTime = Date.now();
+      }
       if (state.autoScroll.active) {
         clearTimeout(state.autoScroll.resumeTimer);
         state.autoScroll.touching = true;
       }
     }, { passive: true });
 
-    scroller.addEventListener('touchend', () => {
+    scroller.addEventListener('touchend', (e) => {
+      if (e.changedTouches.length === 1) {
+        const dx = e.changedTouches[0].clientX - swipeStartX;
+        const dy = e.changedTouches[0].clientY - swipeStartY;
+        const dt = Date.now() - swipeStartTime;
+        if (dt < 500 && Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 2.2) {
+          if (dx < 0) navigateChapter(1);
+          else navigateChapter(-1);
+        }
+      }
       if (state.autoScroll.active && state.autoScroll.touching) {
         clearTimeout(state.autoScroll.resumeTimer);
         state.autoScroll.resumeTimer = setTimeout(() => {
@@ -1305,7 +1916,23 @@ Quy tắc:
       }
     }, { passive: true });
 
+    // Scroll position tracking (fast sync mirror + 5s debounced IndexedDB save to avoid stutter on 400+ chapter EPUBs)
+    scroller.addEventListener('scroll', () => {
+      updateReaderProgressUI();
+      saveCurrentScrollPosition(false);
+      const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+      if (maxScroll > 0 && scroller.scrollTop / maxScroll >= 0.25) {
+        maybePreTranslateNextChapter();
+      }
+      clearTimeout(scrollSaveTimer);
+      scrollSaveTimer = setTimeout(() => saveCurrentScrollPosition(true), 5000);
+    }, { passive: true });
+
     $('autoscroll-pill').addEventListener('click', () => {
+      if (state.tts.active) {
+        togglePauseTTS();
+        return;
+      }
       if (!state.autoScroll.active) return;
       state.autoScroll.pausedByUser = !state.autoScroll.pausedByUser;
       state.autoScroll.lastTime = performance.now();
@@ -1346,6 +1973,8 @@ Quy tắc:
         state.showRawInReader = false;
         renderReaderContent(novel, chap);
         showToast('Biên dịch hoàn tất!');
+        // Immediately warm up next chapter in background if enabled
+        maybePreTranslateNextChapter();
       } catch (err) {
         showToast(`Lỗi dịch: ${err.message}`, 4000);
       } finally {
@@ -1371,6 +2000,18 @@ Quy tắc:
 
     $('range-line-height').addEventListener('input', (e) => {
       settings.lineHeight = Number(e.target.value);
+      saveSettings();
+      applyAppearance();
+    });
+
+    $('range-para-gap').addEventListener('input', (e) => {
+      settings.paraGap = Number(e.target.value);
+      saveSettings();
+      applyAppearance();
+    });
+
+    $('range-brightness').addEventListener('input', (e) => {
+      settings.brightness = Number(e.target.value);
       saveSettings();
       applyAppearance();
     });
