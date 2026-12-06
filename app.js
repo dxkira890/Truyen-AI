@@ -19,7 +19,7 @@
 
   const DEFAULT_SETTINGS = {
     apiKey: '',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.5-flash',
     customPrompt: '',
     cloudSyncUrl: './data/library.json',
     theme: 'dark',
@@ -507,7 +507,7 @@ Quy tắc:
       throw new Error('Chưa có Gemini API Key. Vui lòng vào Cài đặt để nhập key.');
     }
 
-    const model = settings.model || 'gemini-2.5-flash';
+    const model = settings.model || 'gemini-3.5-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
 
     const res = await fetch(url, {
@@ -801,7 +801,7 @@ Quy tắc:
 
     const bodyEl = $('reader-body');
     const paragraphs = text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
-    bodyEl.innerHTML = paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('');
+    bodyEl.innerHTML = renderFormattedParagraphs(paragraphs);
 
     const hasPrev = idx > 0;
     const hasNext = idx < total - 1;
@@ -936,7 +936,7 @@ Quy tắc:
     // Settings modal
     const openSettingsModal = () => {
       $('setting-api-key').value = settings.apiKey;
-      const presetModels = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'];
+      const presetModels = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'];
       if (presetModels.includes(settings.model)) {
         $('setting-model').value = settings.model;
         $('setting-custom-model').classList.add('hidden');
@@ -962,7 +962,7 @@ Quy tắc:
       const selModel = $('setting-model').value;
       settings.model =
         selModel === 'custom'
-          ? $('setting-custom-model').value.trim() || 'gemini-2.5-flash'
+          ? $('setting-custom-model').value.trim() || 'gemini-3.5-flash'
           : selModel;
       settings.customPrompt = $('setting-custom-prompt').value.trim();
       settings.cloudSyncUrl = $('setting-cloud-url').value.trim() || './data/library.json';
@@ -1437,6 +1437,47 @@ Quy tắc:
     $('btn-batch-cancel').classList.add('hidden');
     $('batch-progress').classList.add('hidden');
     showToast(`Đã dịch xong ${done}/${chaptersToTranslate.length} chương`);
+  }
+
+  function formatInlineMarkdown(safeStr) {
+    return safeStr
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
+  }
+
+  function renderFormattedParagraphs(paragraphs) {
+    const out = [];
+    let quoteGroup = [];
+
+    const flushQuotes = () => {
+      if (quoteGroup.length === 0) return;
+      const inner = quoteGroup
+        .map((line) => `<div class="quote-line">${formatInlineMarkdown(escapeHtml(line))}</div>`)
+        .join('');
+      out.push(`<blockquote class="reader-quote">${inner}</blockquote>`);
+      quoteGroup = [];
+    };
+
+    for (const raw of paragraphs) {
+      if (/^[-*_]{3,}$/.test(raw)) {
+        flushQuotes();
+        out.push('<hr class="scene-break" />');
+        continue;
+      }
+
+      const isMarkdownQuote = raw.startsWith('>');
+      const isSystemBox = /^\[.+\]$/.test(raw) || /^【.+】$/.test(raw) || /^「.+」$/.test(raw);
+
+      if (isMarkdownQuote || isSystemBox) {
+        const cleaned = isMarkdownQuote ? raw.replace(/^>\s*/, '') : raw;
+        quoteGroup.push(cleaned);
+      } else {
+        flushQuotes();
+        out.push(`<p>${formatInlineMarkdown(escapeHtml(raw))}</p>`);
+      }
+    }
+    flushQuotes();
+    return out.join('');
   }
 
   function escapeHtml(str) {

@@ -422,6 +422,27 @@ textarea { resize: vertical; }
   text-align: justify;
 }
 
+.reader-body .reader-quote {
+  margin: 0.75em 0 1em 0.35rem;
+  padding: 0.55rem 0.9rem;
+  border-left: 3px solid var(--accent);
+  background: var(--bg-card);
+  border-radius: 0 10px 10px 0;
+}
+
+.reader-body .quote-line {
+  margin: 0.28em 0;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.reader-body .scene-break {
+  border: none;
+  border-top: 1px dashed var(--border);
+  margin: 1.4em auto;
+  width: 50%;
+}
+
 .reader-end-nav {
   display: flex;
   justify-content: space-between;
