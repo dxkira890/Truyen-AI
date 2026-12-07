@@ -90,6 +90,7 @@
         <div class="batch-bar">
           <button class="btn btn-primary btn-sm" id="btn-batch-translate">✨ Dịch chương chưa dịch</button>
           <button class="btn btn-outline btn-sm hidden" id="btn-novel-continue">▶ Đọc tiếp</button>
+          <button class="btn btn-outline btn-sm" id="btn-sort-chapters" title="Sắp xếp lại thứ tự chương">↕️ Tăng dần</button>
           <button class="btn btn-danger btn-sm hidden" id="btn-batch-cancel">Dừng dịch</button>
           <div id="batch-progress" class="batch-progress hidden"></div>
         </div>
@@ -211,6 +212,9 @@
           <h3>Mục lục nhanh</h3>
           <button class="icon-btn" id="btn-close-drawer">✕</button>
         </div>
+        <div class="drawer-search-wrap">
+          <input type="text" id="drawer-chapter-search" placeholder="🔍 Tìm nhanh số/tên chương..." />
+        </div>
         <div id="drawer-chapter-list" class="drawer-list"></div>
       </div>
     </div>
@@ -225,9 +229,10 @@
 
       <div class="reader-autoscroll-row">
         <button class="btn btn-sm btn-outline" id="btn-toggle-autoscroll">▶ Tự cuộn</button>
-        <label class="speed-label" for="autoscroll-speed">Tốc độ</label>
-        <input type="range" id="autoscroll-speed" min="1" max="15" value="4" />
-        <span id="autoscroll-speed-val" class="small muted">4</span>
+        <button class="icon-btn speed-step-btn" id="btn-speed-down" title="Giảm 1%" aria-label="Giảm tốc độ">−</button>
+        <input type="range" id="autoscroll-speed" min="1" max="100" step="1" value="25" />
+        <button class="icon-btn speed-step-btn" id="btn-speed-up" title="Tăng 1%" aria-label="Tăng tốc độ">+</button>
+        <span id="autoscroll-speed-val" class="small muted" style="min-width:34px;text-align:right;">25%</span>
         <label class="autonext-toggle" title="Tự chuyển sang chương kế tiếp khi đọc hết">
           <input type="checkbox" id="chk-auto-next" checked />
           <span class="small">Tự sang</span>

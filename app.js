@@ -28,7 +28,7 @@
     paraGap: 0.75,
     brightness: 95,
     fontFamily: 'sans',
-    autoScrollSpeed: 4,
+    autoScrollSpeed: 25,
     autoNext: true,
     preTranslateNext: true,
     ttsRate: 1.1,
@@ -49,6 +49,7 @@
     batchCancel: false,
     batchRunning: false,
     preTranslatingId: null,
+    chapterSortDesc: false,
     autoScroll: {
       active: false,
       pausedByUser: false,
@@ -56,7 +57,7 @@
       resumeTimer: null,
       rafId: null,
       lastTime: 0,
-      accumulator: 0,
+      exactTop: 0,
       autoNextTimer: null,
       wakeLock: null
     },
@@ -171,6 +172,24 @@
     });
   }
 
+  function extractChapterNumber(chap) {
+    const m = String(chap.title || '').match(/(?:chương|chapter|hồi|tiết|ch\.?)\s*(\d+(?:\.\d+)?)/i);
+    if (m) return parseFloat(m[1]);
+    const idMatch = String(chap.id || '').match(/(\d+)/);
+    if (idMatch) return parseFloat(idMatch[1]);
+    return Number.MAX_SAFE_INTEGER;
+  }
+
+  function sortChaptersInPlace(chapters) {
+    if (!Array.isArray(chapters)) return;
+    chapters.sort((a, b) => {
+      const na = extractChapterNumber(a);
+      const nb = extractChapterNumber(b);
+      if (na !== nb) return na - nb;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+  }
+
   function getNovel(id) {
     return state.novels.find((n) => n.id === id) || null;
   }
@@ -268,7 +287,16 @@
           }
 
           if (changed) {
+            sortChaptersInPlace(localNovel.chapters);
             await dbSaveNovel(localNovel);
+          } else {
+            // Also fix any previously unsorted local chapters
+            const beforeIds = (localNovel.chapters || []).map((c) => c.id).join(',');
+            sortChaptersInPlace(localNovel.chapters);
+            const afterIds = (localNovel.chapters || []).map((c) => c.id).join(',');
+            if (beforeIds !== afterIds) {
+              await dbSaveNovel(localNovel);
+            }
           }
         }
       }
@@ -865,9 +893,12 @@ Quy tắc:
   }
 
   function renderChaptersTab(novel) {
+    sortChaptersInPlace(novel.chapters);
     const chapters = novel.chapters || [];
     const query = ($('chapter-search')?.value || '').trim().toLowerCase();
     $('chapter-count').textContent = chapters.length;
+    const sortBtn = $('btn-sort-chapters');
+    if (sortBtn) sortBtn.textContent = state.chapterSortDesc ? '↕️ Mới nhất' : '↕️ Tăng dần';
 
     const continueBtn = $('btn-novel-continue');
     const lastChap = getChapter(novel, novel.lastChapterId);
@@ -882,7 +913,10 @@ Quy tắc:
     }
     $('empty-chapters').classList.add('hidden');
 
-    chapters.forEach((chap, idx) => {
+    const indexed = chapters.map((chap, idx) => ({ chap, idx }));
+    if (state.chapterSortDesc) indexed.reverse();
+
+    indexed.forEach(({ chap, idx }) => {
       if (query && !chap.title.toLowerCase().includes(query) && !String(idx + 1).includes(query)) {
         return;
       }
@@ -902,10 +936,12 @@ Quy tắc:
         : `<span class="badge badge-raw">Convert</span>`;
 
       item.innerHTML = `
-        <div class="chapter-title truncate">${idx + 1}. ${escapeHtml(chap.title)}</div>
-        <div class="chapter-badges">
-          ${readingBadge}
-          ${transBadge}
+        <div class="chapter-title">${idx + 1}. ${escapeHtml(chap.title)}</div>
+        <div class="chapter-meta-row">
+          <div class="chapter-badges">
+            ${readingBadge}
+            ${transBadge}
+          </div>
           <button class="icon-btn chapter-del-btn" title="Xóa chương" aria-label="Xóa chương">🗑️</button>
         </div>
       `;
@@ -1028,8 +1064,9 @@ Quy tắc:
     $('btn-end-next').disabled = !hasNext;
 
     $('btn-translate-current').textContent = hasTrans ? '✨ Dịch lại' : '✨ Biên dịch';
-    $('autoscroll-speed').value = settings.autoScrollSpeed;
-    $('autoscroll-speed-val').textContent = settings.autoScrollSpeed;
+    const spd = Math.min(100, Math.max(1, Number(settings.autoScrollSpeed) || 25));
+    $('autoscroll-speed').value = spd;
+    $('autoscroll-speed-val').textContent = `${spd}%`;
   }
 
   function setBarsVisible(visible) {
@@ -1065,31 +1102,35 @@ Quy tắc:
     $('reader-progress-slider').value = pct;
   }
 
-  // Smooth Auto-Scroll with sub-pixel accumulator + Screen Wake Lock
+  // Map 1%..100% smoothly to px/sec (fine control at slow reading speeds, fast at high %)
+  function getAutoScrollPxPerSec(pct) {
+    const p = Math.min(100, Math.max(1, Number(pct) || 25));
+    const t = p / 100;
+    return 6 + 90 * t + 144 * t * t; // 1% ≈ 7px/s, 25% ≈ 37px/s, 50% ≈ 87px/s, 100% ≈ 240px/s
+  }
+
+  // Silky sub-pixel Auto-Scroll + Screen Wake Lock (zero main-thread I/O per frame)
   function startAutoScroll() {
+    const scroller = $('reader-scroll-area');
     state.autoScroll.active = true;
     state.autoScroll.pausedByUser = false;
     state.autoScroll.touching = false;
     state.autoScroll.lastTime = performance.now();
-    state.autoScroll.accumulator = 0;
+    state.autoScroll.exactTop = scroller.scrollTop;
     $('btn-toggle-autoscroll').textContent = '⏸ Tạm dừng';
     updateAutoScrollPill();
     requestWakeLock();
 
     const step = (now) => {
       if (!state.autoScroll.active) return;
-      const dt = Math.min(0.1, (now - state.autoScroll.lastTime) / 1000);
+      const dt = Math.min(0.05, Math.max(0, (now - state.autoScroll.lastTime) / 1000));
       state.autoScroll.lastTime = now;
 
       if (!state.autoScroll.pausedByUser && !state.autoScroll.touching) {
-        const scroller = $('reader-scroll-area');
-        const speedPxPerSec = settings.autoScrollSpeed * 14; // 14..210 px/sec
-        state.autoScroll.accumulator += speedPxPerSec * dt;
-        if (state.autoScroll.accumulator >= 1) {
-          const px = Math.floor(state.autoScroll.accumulator);
-          state.autoScroll.accumulator -= px;
-          scroller.scrollTop += px;
-        }
+        const speedPxPerSec = getAutoScrollPxPerSec(settings.autoScrollSpeed);
+        state.autoScroll.exactTop += speedPxPerSec * dt;
+        scroller.scrollTop = state.autoScroll.exactTop;
+
         // At bottom: auto-next chapter if enabled, else stop
         if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
           const novel = getNovel(state.currentNovelId);
@@ -1147,16 +1188,20 @@ Quy tắc:
   // =========================================================================
   // 8B. QUICK TOC DRAWER & TTS (NGHE TRUYỆN)
   // =========================================================================
-  function openTocDrawer() {
+  function renderTocDrawerList() {
     const novel = getNovel(state.currentNovelId);
     if (!novel) return;
+    const query = ($('drawer-chapter-search')?.value || '').trim().toLowerCase();
     const listEl = $('drawer-chapter-list');
     listEl.innerHTML = '';
     (novel.chapters || []).forEach((chap, idx) => {
+      if (query && !chap.title.toLowerCase().includes(query) && !String(idx + 1).includes(query)) {
+        return;
+      }
       const isCur = chap.id === state.currentChapterId;
       const item = document.createElement('div');
-      item.className = `drawer-item truncate ${isCur ? 'is-current' : ''}`;
-      item.textContent = `${idx + 1}. ${chap.title}`;
+      item.className = `drawer-item ${isCur ? 'is-current' : ''}`;
+      item.innerHTML = `<span class="drawer-item-text">${idx + 1}. ${escapeHtml(chap.title)}</span>`;
       item.addEventListener('click', () => {
         closeTocDrawer();
         if (!isCur) {
@@ -1168,9 +1213,15 @@ Quy tắc:
       });
       listEl.appendChild(item);
     });
+  }
+
+  function openTocDrawer() {
+    const searchEl = $('drawer-chapter-search');
+    if (searchEl) searchEl.value = '';
+    renderTocDrawerList();
     $('reader-toc-drawer').classList.remove('hidden');
     requestAnimationFrame(() => {
-      const activeItem = listEl.querySelector('.is-current');
+      const activeItem = $('drawer-chapter-list').querySelector('.is-current');
       if (activeItem) activeItem.scrollIntoView({ block: 'center' });
     });
   }
@@ -1754,6 +1805,16 @@ Quy tắc:
       }
     });
 
+    $('btn-sort-chapters').addEventListener('click', async () => {
+      const novel = getNovel(state.currentNovelId);
+      if (!novel) return;
+      state.chapterSortDesc = !state.chapterSortDesc;
+      sortChaptersInPlace(novel.chapters);
+      await dbSaveNovel(novel);
+      renderChaptersTab(novel);
+      showToast(state.chapterSortDesc ? 'Đang xếp: Chương mới nhất lên đầu' : 'Đang xếp: Thứ tự tăng dần');
+    });
+
     $('chapter-search').addEventListener('input', () => {
       const novel = getNovel(state.currentNovelId);
       if (novel) renderChaptersTab(novel);
@@ -1816,6 +1877,7 @@ Quy tắc:
     $('btn-reader-toc').addEventListener('click', openTocDrawer);
     $('btn-close-drawer').addEventListener('click', closeTocDrawer);
     $('drawer-backdrop').addEventListener('click', closeTocDrawer);
+    $('drawer-chapter-search').addEventListener('input', renderTocDrawerList);
 
     $('btn-reader-tts').addEventListener('click', () => {
       if (state.tts.active) stopTTS();
@@ -1910,19 +1972,30 @@ Quy tắc:
       if (state.autoScroll.active && state.autoScroll.touching) {
         clearTimeout(state.autoScroll.resumeTimer);
         state.autoScroll.resumeTimer = setTimeout(() => {
+          state.autoScroll.exactTop = scroller.scrollTop;
           state.autoScroll.touching = false;
           state.autoScroll.lastTime = performance.now();
-        }, 900);
+        }, 700);
       }
+      saveCurrentScrollPosition(false);
     }, { passive: true });
 
-    // Scroll position tracking (fast sync mirror + 5s debounced IndexedDB save to avoid stutter on 400+ chapter EPUBs)
+    // Scroll position tracking: throttle UI & storage writes so auto-scroll stays silky 60/120fps
+    let lastUiUpdate = 0;
+    let lastSyncSave = 0;
     scroller.addEventListener('scroll', () => {
-      updateReaderProgressUI();
-      saveCurrentScrollPosition(false);
-      const maxScroll = scroller.scrollHeight - scroller.clientHeight;
-      if (maxScroll > 0 && scroller.scrollTop / maxScroll >= 0.25) {
-        maybePreTranslateNextChapter();
+      const now = performance.now();
+      if (now - lastUiUpdate >= 200) {
+        lastUiUpdate = now;
+        updateReaderProgressUI();
+        const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+        if (maxScroll > 0 && scroller.scrollTop / maxScroll >= 0.25) {
+          maybePreTranslateNextChapter();
+        }
+      }
+      if (now - lastSyncSave >= 1200) {
+        lastSyncSave = now;
+        saveCurrentScrollPosition(false);
       }
       clearTimeout(scrollSaveTimer);
       scrollSaveTimer = setTimeout(() => saveCurrentScrollPosition(true), 5000);
@@ -1935,6 +2008,7 @@ Quy tắc:
       }
       if (!state.autoScroll.active) return;
       state.autoScroll.pausedByUser = !state.autoScroll.pausedByUser;
+      state.autoScroll.exactTop = scroller.scrollTop;
       state.autoScroll.lastTime = performance.now();
       updateAutoScrollPill();
     });
@@ -1942,7 +2016,9 @@ Quy tắc:
     $('reader-progress-slider').addEventListener('input', (e) => {
       const pct = Number(e.target.value) / 100;
       const maxScroll = scroller.scrollHeight - scroller.clientHeight;
-      scroller.scrollTop = Math.round(pct * maxScroll);
+      const targetTop = Math.round(pct * maxScroll);
+      scroller.scrollTop = targetTop;
+      state.autoScroll.exactTop = targetTop;
     });
 
     $('btn-toggle-autoscroll').addEventListener('click', () => {
@@ -1950,11 +2026,16 @@ Quy tắc:
       else startAutoScroll();
     });
 
-    $('autoscroll-speed').addEventListener('input', (e) => {
-      settings.autoScrollSpeed = Number(e.target.value);
-      $('autoscroll-speed-val').textContent = settings.autoScrollSpeed;
+    const applySpeedPct = (val) => {
+      const clamped = Math.min(100, Math.max(1, Number(val) || 25));
+      settings.autoScrollSpeed = clamped;
+      $('autoscroll-speed').value = clamped;
+      $('autoscroll-speed-val').textContent = `${clamped}%`;
       saveSettings();
-    });
+    };
+    $('autoscroll-speed').addEventListener('input', (e) => applySpeedPct(e.target.value));
+    $('btn-speed-down').addEventListener('click', () => applySpeedPct((Number(settings.autoScrollSpeed) || 25) - 1));
+    $('btn-speed-up').addEventListener('click', () => applySpeedPct((Number(settings.autoScrollSpeed) || 25) + 1));
 
     $('btn-prev-chapter').addEventListener('click', () => navigateChapter(-1));
     $('btn-end-prev').addEventListener('click', () => navigateChapter(-1));

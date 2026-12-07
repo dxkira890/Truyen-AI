@@ -309,18 +309,28 @@ textarea { resize: vertical; }
 
 .chapter-item {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.8rem 0.9rem;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.75rem 0.9rem;
   border-radius: 12px;
   background: var(--bg-card);
   border: 1px solid var(--border);
   cursor: pointer;
 }
 .chapter-item.is-current { border-color: var(--accent); }
-.chapter-title { font-weight: 600; font-size: 0.94rem; }
-.chapter-badges { display: flex; align-items: center; gap: 0.35rem; flex-shrink: 0; }
+.chapter-title {
+  font-weight: 600;
+  font-size: 0.94rem;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.chapter-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.chapter-badges { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
 .chapter-del-btn {
   width: 30px;
   height: 30px;
@@ -518,6 +528,24 @@ textarea { resize: vertical; }
 .reader-nav-row { justify-content: space-between; }
 .reader-nav-row .btn { flex: 1; padding-left: 0.3rem; padding-right: 0.3rem; }
 .speed-label { font-size: 0.8rem; color: var(--text-muted); }
+.speed-step-btn {
+  width: 28px;
+  height: 28px;
+  font-size: 1rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.drawer-search-wrap {
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+}
+.drawer-search-wrap input {
+  padding: 0.48rem 0.65rem;
+  font-size: 0.88rem;
+}
 
 .autonext-toggle {
   display: inline-flex;
@@ -566,18 +594,30 @@ textarea { resize: vertical; }
 .drawer-list {
   flex: 1;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 0.5rem;
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.4rem;
 }
 .drawer-item {
+  flex-shrink: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
   padding: 0.65rem 0.75rem;
   border-radius: 10px;
-  font-size: 0.88rem;
+  font-size: 0.9rem;
+  line-height: 1.35;
   cursor: pointer;
   border: 1px solid transparent;
   background: var(--bg-card);
+}
+.drawer-item-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
 }
 .drawer-item.is-current {
   border-color: var(--accent);
