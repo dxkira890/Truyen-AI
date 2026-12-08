@@ -32,10 +32,24 @@
     autoNext: true,
     preTranslateNext: true,
     ttsRate: 1.1,
-    ttsVoiceURI: '',
+    ttsVoiceURI: 'ai:Charon',
     lastNovelId: null,
     lastChapterId: null
   };
+
+  const AI_TTS_VOICES = [
+    { id: 'ai:Charon', name: 'Charon', desc: 'Nam - Trầm, kể chuyện' },
+    { id: 'ai:Algenib', name: 'Algenib', desc: 'Nam - Trầm khàn, có chiều sâu' },
+    { id: 'ai:Iapetus', name: 'Iapetus', desc: 'Nam - Trung, sáng rõ' },
+    { id: 'ai:Fenrir', name: 'Fenrir', desc: 'Nam - Mạnh mẽ, nội lực' },
+    { id: 'ai:Rasalgethi', name: 'Rasalgethi', desc: 'Nam - Chững chạc, điềm đạm' },
+    { id: 'ai:Despina', name: 'Despina', desc: 'Nữ - Mượt mà, cảm xúc' },
+    { id: 'ai:Aoede', name: 'Aoede', desc: 'Nữ - Truyền cảm, tự nhiên' },
+    { id: 'ai:Kore', name: 'Kore', desc: 'Nữ - Dịu dàng, đọc đêm' },
+    { id: 'ai:Zephyr', name: 'Zephyr', desc: 'Nữ - Sáng, trẻ trung' },
+    { id: 'ai:Leda', name: 'Leda', desc: 'Nữ - Nhẹ nhàng, thanh thoát' },
+    { id: 'ai:Sulafat', name: 'Sulafat', desc: 'Nữ - Ấm áp, đều giọng' }
+  ];
 
   let settings = loadSettings();
   let db = null;
@@ -64,9 +78,21 @@
     tts: {
       active: false,
       paused: false,
+      mode: 'sys', // 'ai' | 'sys'
       nodes: [],
       index: 0,
-      utterance: null
+      utterance: null,
+      audio: null,
+      audioUrl: null,
+      chunks: [],
+      chunkIdx: 0,
+      cache: new Map(), // chunkIdx -> Promise<Blob>
+      sessionToken: 0
+    },
+    sleepTimer: {
+      mode: '0',
+      endAt: 0,
+      intervalId: null
     }
   };
 
@@ -383,6 +409,7 @@
     if (viewId !== 'view-reader') {
       stopAutoScroll();
       stopTTS();
+      clearSleepTimer();
       closeTocDrawer();
     }
   }
@@ -1131,8 +1158,14 @@ Quy tắc:
         state.autoScroll.exactTop += speedPxPerSec * dt;
         scroller.scrollTop = state.autoScroll.exactTop;
 
-        // At bottom: auto-next chapter if enabled, else stop
+        // At bottom: respect "end of chapter" sleep timer, else auto-next if enabled
         if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
+          if (state.sleepTimer.mode === 'chapter') {
+            stopAutoScroll();
+            clearSleepTimer();
+            showToast('⏰ Hết chương — đã tự dừng theo hẹn giờ');
+            return;
+          }
           const novel = getNovel(state.currentNovelId);
           const idx = novel ? novel.chapters.findIndex((c) => c.id === state.currentChapterId) : -1;
           const hasNext = novel && idx >= 0 && idx < novel.chapters.length - 1;
@@ -1166,20 +1199,89 @@ Quy tắc:
     clearTimeout(state.autoScroll.autoNextTimer);
     cancelAnimationFrame(state.autoScroll.rafId);
     if (!state.tts.active) releaseWakeLock();
-    $('btn-toggle-autoscroll').textContent = '▶ Tự cuộn';
+    $('btn-toggle-autoscroll').textContent = '▶ Cuộn';
     updateAutoScrollPill();
+  }
+
+  function formatSleepRemaining() {
+    if (state.sleepTimer.mode === 'chapter') return 'Hết chương';
+    if (!state.sleepTimer.endAt) return '';
+    const remSec = Math.max(0, Math.ceil((state.sleepTimer.endAt - Date.now()) / 1000));
+    const m = Math.floor(remSec / 60);
+    const s = remSec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function clearSleepTimer() {
+    clearInterval(state.sleepTimer.intervalId);
+    state.sleepTimer.intervalId = null;
+    state.sleepTimer.mode = '0';
+    state.sleepTimer.endAt = 0;
+    const sel = $('sleep-timer-select');
+    if (sel) sel.value = '0';
+    const badge = $('sleep-timer-badge');
+    if (badge) {
+      badge.textContent = '';
+      badge.classList.add('hidden');
+    }
+    updateAutoScrollPill();
+  }
+
+  function setSleepTimer(mode) {
+    clearInterval(state.sleepTimer.intervalId);
+    state.sleepTimer.intervalId = null;
+    state.sleepTimer.mode = mode;
+    const badge = $('sleep-timer-badge');
+
+    if (mode === '0') {
+      state.sleepTimer.endAt = 0;
+      badge.classList.add('hidden');
+      updateAutoScrollPill();
+      showToast('Đã tắt hẹn giờ');
+      return;
+    }
+
+    if (mode === 'chapter') {
+      state.sleepTimer.endAt = 0;
+      badge.textContent = '⏰ Hết chương';
+      badge.classList.remove('hidden');
+      updateAutoScrollPill();
+      showToast('⏰ Sẽ tự dừng khi hết chương này');
+      return;
+    }
+
+    const mins = Number(mode) || 15;
+    state.sleepTimer.endAt = Date.now() + mins * 60 * 1000;
+    const tick = () => {
+      const rem = state.sleepTimer.endAt - Date.now();
+      if (rem <= 0) {
+        stopAutoScroll();
+        stopTTS();
+        clearSleepTimer();
+        saveCurrentScrollPosition(true);
+        showToast('⏰ Đã hết giờ hẹn — tự động dừng đọc!', 4000);
+        return;
+      }
+      badge.textContent = `⏰ ${formatSleepRemaining()}`;
+      badge.classList.remove('hidden');
+      updateAutoScrollPill();
+    };
+    tick();
+    state.sleepTimer.intervalId = setInterval(tick, 1000);
+    showToast(`⏰ Đã hẹn tắt sau ${mins} phút`);
   }
 
   function updateAutoScrollPill() {
     const pill = $('autoscroll-pill');
+    const timerSuffix = state.sleepTimer.mode !== '0' ? ` • ⏰ ${formatSleepRemaining()}` : '';
     if (state.tts.active && !state.barsVisible) {
       pill.classList.remove('hidden');
-      $('autoscroll-pill-text').textContent = state.tts.paused ? '🔊 Tiếp tục nghe' : '⏸ Đang đọc';
+      $('autoscroll-pill-text').textContent = (state.tts.paused ? '🔊 Tiếp tục' : '⏸ Đang đọc') + timerSuffix;
       return;
     }
     if (state.autoScroll.active && !state.barsVisible) {
       pill.classList.remove('hidden');
-      $('autoscroll-pill-text').textContent = state.autoScroll.pausedByUser ? '▶ Tiếp tục cuộn' : '⏸ Đang cuộn';
+      $('autoscroll-pill-text').textContent = (state.autoScroll.pausedByUser ? '▶ Tiếp tục' : '⏸ Đang cuộn') + timerSuffix;
     } else {
       pill.classList.add('hidden');
     }
@@ -1232,37 +1334,57 @@ Quy tắc:
 
   function populateTTSVoices() {
     const sel = $('tts-voice-select');
-    if (!sel || !('speechSynthesis' in window)) return;
-    const allVoices = window.speechSynthesis.getVoices() || [];
+    if (!sel) return;
+    sel.innerHTML = '';
+
+    const aiGroup = document.createElement('optgroup');
+    aiGroup.label = '🎙️ Giọng AI (Chạy nền / Tắt màn hình)';
+    AI_TTS_VOICES.forEach((v) => {
+      const opt = document.createElement('option');
+      opt.value = v.id;
+      opt.textContent = `🎙️ ${v.name} (${v.desc})`;
+      aiGroup.appendChild(opt);
+    });
+    sel.appendChild(aiGroup);
+
+    const sysGroup = document.createElement('optgroup');
+    sysGroup.label = '📱 Giọng máy (Miễn phí)';
+    const allVoices = window.speechSynthesis ? window.speechSynthesis.getVoices() || [] : [];
     const viVoices = allVoices.filter(
       (v) => (v.lang && v.lang.toLowerCase().startsWith('vi')) || (v.name && v.name.toLowerCase().includes('viet'))
     );
-    const list = viVoices.length > 0 ? viVoices : allVoices.slice(0, 10);
-    sel.innerHTML = '';
+    const list = viVoices.length > 0 ? viVoices : allVoices.slice(0, 8);
     if (list.length === 0) {
       const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = 'Mặc định hệ thống (Tiếng Việt)';
-      sel.appendChild(opt);
-      return;
+      opt.value = 'sys:default';
+      opt.textContent = '📱 Mặc định hệ thống (Tiếng Việt)';
+      sysGroup.appendChild(opt);
+    } else {
+      list.forEach((v) => {
+        const opt = document.createElement('option');
+        opt.value = `sys:${v.voiceURI}`;
+        opt.textContent = `📱 ${v.name} (${v.lang})`;
+        sysGroup.appendChild(opt);
+      });
     }
-    list.forEach((v) => {
-      const opt = document.createElement('option');
-      opt.value = v.voiceURI;
-      opt.textContent = `${v.name} (${v.lang})`;
-      sel.appendChild(opt);
-    });
-    if (settings.ttsVoiceURI && list.some((v) => v.voiceURI === settings.ttsVoiceURI)) {
-      sel.value = settings.ttsVoiceURI;
-    } else if (list[0]) {
-      sel.value = list[0].voiceURI;
+    sel.appendChild(sysGroup);
+
+    const saved = settings.ttsVoiceURI || '';
+    const hasOption = Array.from(sel.options).some((o) => o.value === saved);
+    if (hasOption) {
+      sel.value = saved;
+    } else if (settings.apiKey) {
+      sel.value = 'ai:Charon';
+    } else {
+      sel.value = sysGroup.querySelector('option')?.value || 'ai:Charon';
     }
   }
 
   function pickVietnameseVoice() {
     const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
-    if (settings.ttsVoiceURI) {
-      const chosen = voices.find((v) => v.voiceURI === settings.ttsVoiceURI);
+    const rawURI = (settings.ttsVoiceURI || '').replace(/^sys:/, '');
+    if (rawURI && rawURI !== 'default') {
+      const chosen = voices.find((v) => v.voiceURI === rawURI);
       if (chosen) return chosen;
     }
     return (
@@ -1270,6 +1392,178 @@ Quy tắc:
       voices.find((v) => v.name && v.name.toLowerCase().includes('viet')) ||
       null
     );
+  }
+
+  // Convert Gemini raw PCM (L16) base64 audio to playable WAV Blob
+  function geminiAudioToBlob(base64Data, mimeType) {
+    const bin = atob(base64Data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    const lowerMime = (mimeType || '').toLowerCase();
+    if (lowerMime.includes('wav') || lowerMime.includes('mp3') || lowerMime.includes('mpeg') || lowerMime.includes('ogg')) {
+      return new Blob([bytes], { type: mimeType });
+    }
+
+    const rateMatch = lowerMime.match(/rate=(\d+)/);
+    const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+    const buffer = new ArrayBuffer(44 + bytes.length);
+    const view = new DataView(buffer);
+    const writeStr = (offset, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + bytes.length, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true); // PCM chunk size
+    view.setUint16(20, 1, true); // Linear PCM
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true); // Byte rate
+    view.setUint16(32, 2, true); // Block align
+    view.setUint16(34, 16, true); // Bits per sample
+    writeStr(36, 'data');
+    view.setUint32(40, bytes.length, true);
+    new Uint8Array(buffer, 44).set(bytes);
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  async function fetchGeminiTTSBlob(text, voiceName) {
+    if (!settings.apiKey) {
+      throw new Error('Cần nhập Gemini API Key trong Cài đặt để dùng giọng đọc AI');
+    }
+    const model = 'gemini-2.5-flash-preview-tts';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
+    const promptText = `Đọc diễn cảm bằng tiếng Việt đoạn truyện sau, giữ nguyên từng chữ:\n\n${text}`;
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: promptText }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName }
+            }
+          }
+        }
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error?.message || `Lỗi TTS (${res.status})`);
+    }
+    const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+    if (!part) throw new Error('Gemini TTS không trả về âm thanh');
+    return geminiAudioToBlob(part.inlineData.data, part.inlineData.mimeType);
+  }
+
+  function buildAITTSChunks(nodes, startIndex) {
+    const chunks = [];
+    let i = startIndex;
+    while (i < nodes.length) {
+      let text = '';
+      const start = i;
+      while (i < nodes.length) {
+        const t = (nodes[i].textContent || '').trim();
+        if (t) {
+          if (text && text.length + t.length > 1100) break;
+          text += (text ? '\n' : '') + t;
+        }
+        i++;
+      }
+      if (text) {
+        chunks.push({ start, end: i - 1, text });
+      }
+    }
+    return chunks;
+  }
+
+  function getOrFetchAIChunk(chunkIdx, voiceName) {
+    if (chunkIdx < 0 || chunkIdx >= state.tts.chunks.length) return null;
+    if (!state.tts.cache.has(chunkIdx)) {
+      const p = fetchGeminiTTSBlob(state.tts.chunks[chunkIdx].text, voiceName);
+      state.tts.cache.set(chunkIdx, p);
+    }
+    return state.tts.cache.get(chunkIdx);
+  }
+
+  async function playCurrentAIChunk() {
+    const token = state.tts.sessionToken;
+    if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
+
+    if (state.tts.chunkIdx >= state.tts.chunks.length) {
+      clearTTSHighlight();
+      if (state.sleepTimer.mode === 'chapter') {
+        stopTTS();
+        clearSleepTimer();
+        showToast('⏰ Hết chương — đã tự tắt giọng đọc theo hẹn giờ');
+        return;
+      }
+      const novel = getNovel(state.currentNovelId);
+      const idx = novel ? novel.chapters.findIndex((c) => c.id === state.currentChapterId) : -1;
+      const hasNext = novel && idx >= 0 && idx < novel.chapters.length - 1;
+      if (settings.autoNext && hasNext) {
+        showToast('Đọc xong chương! Chuyển sang chương sau...');
+        navigateChapter(1, { keepTTS: true });
+      } else {
+        stopTTS();
+        showToast('Đã đọc hết chương');
+      }
+      return;
+    }
+
+    const chunk = state.tts.chunks[state.tts.chunkIdx];
+    const voiceName = (settings.ttsVoiceURI || 'ai:Charon').replace(/^ai:/, '') || 'Charon';
+    const firstNode = state.tts.nodes[chunk.start];
+    if (firstNode) {
+      clearTTSHighlight();
+      for (let k = chunk.start; k <= chunk.end; k++) {
+        state.tts.nodes[k]?.classList.add('tts-active');
+      }
+      firstNode.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    $('btn-tts-playpause').textContent = '⏳ Đang tạo...';
+    try {
+      const blob = await getOrFetchAIChunk(state.tts.chunkIdx, voiceName);
+      if (token !== state.tts.sessionToken || !state.tts.active || state.tts.paused) return;
+
+      // Pre-fetch next chunk immediately so transition is gapless
+      if (state.tts.chunkIdx + 1 < state.tts.chunks.length) {
+        getOrFetchAIChunk(state.tts.chunkIdx + 1, voiceName)?.catch(() => {});
+      }
+
+      if (!state.tts.audio) {
+        state.tts.audio = new Audio();
+        state.tts.audio.addEventListener('ended', () => {
+          if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
+          state.tts.chunkIdx++;
+          playCurrentAIChunk();
+        });
+        state.tts.audio.addEventListener('error', () => {
+          if (!state.tts.active || state.tts.mode !== 'ai') return;
+          stopTTS();
+          showToast('Lỗi phát âm thanh AI');
+        });
+      }
+
+      if (state.tts.audioUrl) URL.revokeObjectURL(state.tts.audioUrl);
+      state.tts.audioUrl = URL.createObjectURL(blob);
+      state.tts.audio.src = state.tts.audioUrl;
+      state.tts.audio.playbackRate = settings.ttsRate || 1.1;
+      await state.tts.audio.play();
+      $('btn-tts-playpause').textContent = '⏸ Dừng';
+      updateMediaSession(true);
+    } catch (err) {
+      if (token !== state.tts.sessionToken) return;
+      stopTTS();
+      showToast(`Giọng AI: ${err.message}`, 4000);
+    }
   }
 
   function updateMediaSession(isPlaying) {
@@ -1314,6 +1608,12 @@ Quy tắc:
     if (!state.tts.active || state.tts.paused) return;
     if (state.tts.index >= state.tts.nodes.length) {
       clearTTSHighlight();
+      if (state.sleepTimer.mode === 'chapter') {
+        stopTTS();
+        clearSleepTimer();
+        showToast('⏰ Hết chương — đã tự tắt giọng đọc theo hẹn giờ');
+        return;
+      }
       const novel = getNovel(state.currentNovelId);
       const idx = novel ? novel.chapters.findIndex((c) => c.id === state.currentChapterId) : -1;
       const hasNext = novel && idx >= 0 && idx < novel.chapters.length - 1;
@@ -1370,34 +1670,80 @@ Quy tắc:
     }
   }
 
-  function startTTS(fromStart = false) {
-    if (!('speechSynthesis' in window)) {
-      showToast('Trình duyệt không hỗ trợ đọc giọng nói (TTS)');
-      return;
-    }
+  function startTTS(fromStart = false, jumpIndex = null) {
     stopAutoScroll();
     const nodes = Array.from(document.querySelectorAll('#reader-body p, #reader-body .quote-line'));
     if (nodes.length === 0) return;
 
+    populateTTSVoices();
+    const selectedVoice = $('tts-voice-select').value || settings.ttsVoiceURI || 'ai:Charon';
+    const useAI = selectedVoice.startsWith('ai:');
+    if (useAI && !settings.apiKey) {
+      showToast('Chưa có Gemini API Key — tự chuyển sang giọng máy miễn phí', 3000);
+      const fallbackOpt = Array.from($('tts-voice-select').options).find((o) => o.value.startsWith('sys:'));
+      if (fallbackOpt) $('tts-voice-select').value = fallbackOpt.value;
+    }
+
+    const finalVoice = $('tts-voice-select').value;
+    settings.ttsVoiceURI = finalVoice;
+    saveSettings();
+
+    const startIndex = jumpIndex !== null ? jumpIndex : (fromStart ? 0 : findFirstVisibleNodeIndex(nodes));
     state.tts.active = true;
     state.tts.paused = false;
     state.tts.nodes = nodes;
-    state.tts.index = fromStart ? 0 : findFirstVisibleNodeIndex(nodes);
+    state.tts.index = startIndex;
+    state.tts.sessionToken++;
+    state.tts.cache.clear();
 
     $('tts-control-row').classList.remove('hidden');
-    $('btn-tts-playpause').textContent = '⏸ Dừng đọc';
-    populateTTSVoices();
+    $('btn-tts-playpause').textContent = '⏸ Dừng';
     requestWakeLock();
     updateMediaSession(true);
     updateAutoScrollPill();
-    speakNextParagraph(true);
+
+    if (finalVoice.startsWith('ai:')) {
+      state.tts.mode = 'ai';
+      state.tts.chunks = buildAITTSChunks(nodes, startIndex);
+      state.tts.chunkIdx = 0;
+      playCurrentAIChunk();
+    } else {
+      if (!('speechSynthesis' in window)) {
+        stopTTS();
+        showToast('Trình duyệt không hỗ trợ giọng máy (TTS)');
+        return;
+      }
+      state.tts.mode = 'sys';
+      speakNextParagraph(true);
+    }
   }
 
   function togglePauseTTS() {
     if (!state.tts.active) return;
+    if (state.tts.mode === 'ai') {
+      if (state.tts.paused) {
+        state.tts.paused = false;
+        $('btn-tts-playpause').textContent = '⏸ Dừng';
+        updateMediaSession(true);
+        updateAutoScrollPill();
+        if (state.tts.audio && state.tts.audio.src) {
+          state.tts.audio.play().catch(() => playCurrentAIChunk());
+        } else {
+          playCurrentAIChunk();
+        }
+      } else {
+        state.tts.paused = true;
+        state.tts.audio?.pause();
+        $('btn-tts-playpause').textContent = '▶ Tiếp tục';
+        updateMediaSession(false);
+        updateAutoScrollPill();
+      }
+      return;
+    }
+
     if (state.tts.paused) {
       state.tts.paused = false;
-      $('btn-tts-playpause').textContent = '⏸ Dừng đọc';
+      $('btn-tts-playpause').textContent = '⏸ Dừng';
       updateMediaSession(true);
       updateAutoScrollPill();
       speakNextParagraph(true);
@@ -1413,8 +1759,19 @@ Quy tắc:
   function stopTTS() {
     state.tts.active = false;
     state.tts.paused = false;
+    state.tts.sessionToken++;
     state.tts.nodes = [];
+    state.tts.chunks = [];
+    state.tts.cache.clear();
     state.tts.utterance = null;
+    if (state.tts.audio) {
+      state.tts.audio.pause();
+      state.tts.audio.removeAttribute('src');
+    }
+    if (state.tts.audioUrl) {
+      URL.revokeObjectURL(state.tts.audioUrl);
+      state.tts.audioUrl = null;
+    }
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -1890,14 +2247,22 @@ Quy tắc:
       $('tts-rate-val').textContent = `${settings.ttsRate}x`;
       saveSettings();
       if (state.tts.active && !state.tts.paused) {
-        speakNextParagraph(true);
+        if (state.tts.mode === 'ai' && state.tts.audio) {
+          state.tts.audio.playbackRate = settings.ttsRate;
+        } else {
+          speakNextParagraph(true);
+        }
       }
     });
     $('tts-voice-select').addEventListener('change', (e) => {
       settings.ttsVoiceURI = e.target.value;
       saveSettings();
-      if (state.tts.active && !state.tts.paused) {
-        speakNextParagraph(true);
+      if (state.tts.active) {
+        const curIdx = state.tts.mode === 'ai'
+          ? (state.tts.chunks[state.tts.chunkIdx]?.start ?? 0)
+          : state.tts.index;
+        stopTTS();
+        startTTS(false, curIdx);
       }
     });
     if ('speechSynthesis' in window) {
@@ -1907,6 +2272,7 @@ Quy tắc:
       settings.autoNext = e.target.checked;
       saveSettings();
     });
+    $('sleep-timer-select').addEventListener('change', (e) => setSleepTimer(e.target.value));
 
     $('btn-reader-toggle-src').addEventListener('click', () => {
       const novel = getNovel(state.currentNovelId);
@@ -1929,12 +2295,16 @@ Quy tắc:
         if (tappedNode) {
           const idx = state.tts.nodes.indexOf(tappedNode);
           if (idx !== -1) {
-            state.tts.index = idx;
-            state.tts.paused = false;
-            $('btn-tts-playpause').textContent = '⏸ Dừng đọc';
-            updateMediaSession(true);
-            updateAutoScrollPill();
-            speakNextParagraph(true);
+            if (state.tts.mode === 'ai') {
+              startTTS(false, idx);
+            } else {
+              state.tts.index = idx;
+              state.tts.paused = false;
+              $('btn-tts-playpause').textContent = '⏸ Dừng';
+              updateMediaSession(true);
+              updateAutoScrollPill();
+              speakNextParagraph(true);
+            }
             return;
           }
         }

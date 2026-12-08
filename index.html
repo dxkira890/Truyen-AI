@@ -228,27 +228,40 @@
       </div>
 
       <div class="reader-autoscroll-row">
-        <button class="btn btn-sm btn-outline" id="btn-toggle-autoscroll">▶ Tự cuộn</button>
+        <button class="btn btn-sm btn-outline nowrap" id="btn-toggle-autoscroll">▶ Cuộn</button>
         <button class="icon-btn speed-step-btn" id="btn-speed-down" title="Giảm 1%" aria-label="Giảm tốc độ">−</button>
         <input type="range" id="autoscroll-speed" min="1" max="100" step="1" value="25" />
         <button class="icon-btn speed-step-btn" id="btn-speed-up" title="Tăng 1%" aria-label="Tăng tốc độ">+</button>
-        <span id="autoscroll-speed-val" class="small muted" style="min-width:34px;text-align:right;">25%</span>
+        <span id="autoscroll-speed-val" class="small muted nowrap" style="min-width:34px;text-align:right;">25%</span>
         <label class="autonext-toggle" title="Tự chuyển sang chương kế tiếp khi đọc hết">
           <input type="checkbox" id="chk-auto-next" checked />
           <span class="small">Tự sang</span>
         </label>
       </div>
 
+      <div class="reader-autoscroll-row">
+        <span class="speed-label nowrap">⏰ Hẹn giờ</span>
+        <select id="sleep-timer-select" class="tts-voice-select">
+          <option value="0">Tắt hẹn giờ</option>
+          <option value="15">15 phút</option>
+          <option value="30">30 phút</option>
+          <option value="45">45 phút</option>
+          <option value="60">60 phút</option>
+          <option value="chapter">Hết chương này</option>
+        </select>
+        <span id="sleep-timer-badge" class="small sleep-badge hidden"></span>
+      </div>
+
       <div id="tts-control-row" class="tts-panel hidden">
         <div class="reader-autoscroll-row">
-          <button class="btn btn-sm btn-primary" id="btn-tts-playpause">⏸ Dừng đọc</button>
-          <label class="speed-label" for="tts-rate">Tốc độ</label>
+          <button class="btn btn-sm btn-primary nowrap" id="btn-tts-playpause">⏸ Dừng</button>
+          <label class="speed-label nowrap" for="tts-rate">Tốc độ</label>
           <input type="range" id="tts-rate" min="0.7" max="1.8" step="0.1" value="1.1" />
-          <span id="tts-rate-val" class="small muted">1.1x</span>
-          <button class="btn btn-sm btn-danger" id="btn-tts-stop">Tắt</button>
+          <span id="tts-rate-val" class="small muted nowrap">1.1x</span>
+          <button class="btn btn-sm btn-danger nowrap" id="btn-tts-stop">Tắt</button>
         </div>
         <div class="reader-autoscroll-row">
-          <label class="speed-label" for="tts-voice-select">Giọng đọc</label>
+          <label class="speed-label nowrap" for="tts-voice-select">Giọng đọc</label>
           <select id="tts-voice-select" class="tts-voice-select"></select>
         </div>
       </div>

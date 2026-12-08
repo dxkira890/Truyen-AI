@@ -73,7 +73,13 @@ html, body {
 }
 
 .hidden { display: none !important; }
+.nowrap { white-space: nowrap; flex-shrink: 0; }
 .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sleep-badge {
+  color: var(--accent);
+  font-weight: 700;
+  white-space: nowrap;
+}
 .muted { color: var(--text-muted); }
 .small { font-size: 0.85rem; }
 .mt-1 { margin-top: 0.5rem; }
@@ -523,6 +529,7 @@ textarea { resize: vertical; }
 .reader-progress-row input[type="range"],
 .reader-autoscroll-row input[type="range"] {
   flex: 1;
+  min-width: 0;
   accent-color: var(--accent);
 }
 .reader-nav-row { justify-content: space-between; }
