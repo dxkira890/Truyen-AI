@@ -1468,16 +1468,20 @@ Quy tắc:
     while (i < nodes.length) {
       let text = '';
       const start = i;
+      const offsets = [];
       while (i < nodes.length) {
         const t = (nodes[i].textContent || '').trim();
         if (t) {
-          if (text && text.length + t.length > 1100) break;
+          // ~3800 chars per request (~3-4 requests per full chapter instead of 12)
+          if (text && text.length + t.length > 3800) break;
+          const startChar = text.length;
           text += (text ? '\n' : '') + t;
+          offsets.push({ nodeIdx: i, startChar, endChar: text.length });
         }
         i++;
       }
       if (text) {
-        chunks.push({ start, end: i - 1, text });
+        chunks.push({ start, end: i - 1, text, offsets, totalChars: text.length });
       }
     }
     return chunks;
@@ -1519,12 +1523,11 @@ Quy tắc:
 
     const chunk = state.tts.chunks[state.tts.chunkIdx];
     const voiceName = (settings.ttsVoiceURI || 'ai:Charon').replace(/^ai:/, '') || 'Charon';
+    state.tts.activeNodeIdx = chunk.start;
     const firstNode = state.tts.nodes[chunk.start];
     if (firstNode) {
       clearTTSHighlight();
-      for (let k = chunk.start; k <= chunk.end; k++) {
-        state.tts.nodes[k]?.classList.add('tts-active');
-      }
+      firstNode.classList.add('tts-active');
       firstNode.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
@@ -1540,6 +1543,31 @@ Quy tắc:
 
       if (!state.tts.audio) {
         state.tts.audio = new Audio();
+        state.tts.audio.addEventListener('timeupdate', () => {
+          if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
+          const dur = state.tts.audio.duration;
+          if (!dur || !Number.isFinite(dur)) return;
+          const curChunk = state.tts.chunks[state.tts.chunkIdx];
+          if (!curChunk || !curChunk.offsets?.length) return;
+          const ratio = Math.min(1, Math.max(0, state.tts.audio.currentTime / dur));
+          const charPos = ratio * curChunk.totalChars;
+          let activeOff = curChunk.offsets[curChunk.offsets.length - 1];
+          for (const off of curChunk.offsets) {
+            if (charPos <= off.endChar) {
+              activeOff = off;
+              break;
+            }
+          }
+          if (activeOff && state.tts.activeNodeIdx !== activeOff.nodeIdx) {
+            state.tts.activeNodeIdx = activeOff.nodeIdx;
+            const node = state.tts.nodes[activeOff.nodeIdx];
+            if (node) {
+              clearTTSHighlight();
+              node.classList.add('tts-active');
+              node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }
+        });
         state.tts.audio.addEventListener('ended', () => {
           if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
           state.tts.chunkIdx++;
@@ -1561,8 +1589,17 @@ Quy tắc:
       updateMediaSession(true);
     } catch (err) {
       if (token !== state.tts.sessionToken) return;
+      const resumeIdx = chunk.start;
+      const isQuota = /quota|429|limit/i.test(err.message || '');
+      if (isQuota && 'speechSynthesis' in window) {
+        showToast('Giọng AI đã hết 10 lượt/ngày (Free Tier) — tự chuyển sang giọng máy!', 4000);
+        const sysOpt = Array.from($('tts-voice-select').options).find((o) => o.value.startsWith('sys:'));
+        if (sysOpt) $('tts-voice-select').value = sysOpt.value;
+        startTTS(false, resumeIdx);
+        return;
+      }
       stopTTS();
-      showToast(`Giọng AI: ${err.message}`, 4000);
+      showToast(`Giọng AI: ${isQuota ? 'Đã hết hạn mức miễn phí hôm nay (10 lượt/ngày)' : err.message}`, 4000);
     }
   }
 
