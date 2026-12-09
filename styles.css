@@ -470,6 +470,16 @@ textarea { resize: vertical; }
   width: 50%;
 }
 
+.reader-body .epub-image-wrap {
+  margin: 1em 0;
+  text-align: center;
+}
+.reader-body .epub-image-wrap img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+
 .reader-end-nav {
   display: flex;
   justify-content: space-between;

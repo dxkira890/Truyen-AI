@@ -7,7 +7,7 @@
   const SETTINGS_KEY = 'truyen_ai_settings_v1';
   const PROGRESS_KEY = 'truyen_ai_progress_v1';
   const DB_NAME = 'TruyenAIDB';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
 
   const GENRE_PROMPTS = {
     'tien-hiep': 'Văn phong Tiên hiệp / Huyền huyễn: dùng từ Hán Việt phù hợp, mượt mà, trang trọng, giữ nguyên tên chiêu thức, cảnh giới, pháp bảo.',
@@ -22,6 +22,9 @@
     model: 'gemini-3.5-flash',
     customPrompt: '',
     cloudSyncUrl: './data/library.json',
+    edgeWorkerUrl: '',
+    gistId: '',
+    gistToken: '',
     theme: 'dark',
     fontSize: 18,
     lineHeight: 1.7,
@@ -36,6 +39,11 @@
     lastNovelId: null,
     lastChapterId: null
   };
+
+  const EDGE_TTS_VOICES = [
+    { id: 'edge:vi-VN-HoaiMyNeural', name: 'Hoài My', desc: 'Nữ - Tự nhiên, miễn phí' },
+    { id: 'edge:vi-VN-NamMinhNeural', name: 'Nam Minh', desc: 'Nam - Trầm ấm, miễn phí' }
+  ];
 
   const AI_TTS_VOICES = [
     { id: 'ai:Charon', name: 'Charon', desc: 'Nam - Trầm, kể chuyện' },
@@ -87,6 +95,8 @@
       abortController: null,
       audio: null,
       audioUrl: null,
+      silentAudio: null,
+      silentUrl: null,
       chunks: [],
       chunkIdx: 0,
       cache: new Map(), // chunkIdx -> Promise<Blob>
@@ -163,6 +173,12 @@
         if (!database.objectStoreNames.contains('novels')) {
           database.createObjectStore('novels', { keyPath: 'id' });
         }
+        if (!database.objectStoreNames.contains('tts_audio')) {
+          database.createObjectStore('tts_audio', { keyPath: 'key' });
+        }
+        if (!database.objectStoreNames.contains('epub_images')) {
+          database.createObjectStore('epub_images', { keyPath: 'key' });
+        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -199,6 +215,42 @@
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
+  }
+
+  function dbGetMedia(storeName, key) {
+    return new Promise((resolve) => {
+      if (!db || !db.objectStoreNames.contains(storeName)) return resolve(null);
+      const tx = db.transaction(storeName, 'readonly');
+      const req = tx.objectStore(storeName).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  }
+
+  function dbPutMedia(storeName, record) {
+    return new Promise((resolve) => {
+      if (!db || !db.objectStoreNames.contains(storeName)) return resolve();
+      const tx = db.transaction(storeName, 'readwrite');
+      tx.objectStore(storeName).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  }
+
+  async function pruneTTSAudioCache() {
+    if (!db || !db.objectStoreNames.contains('tts_audio')) return;
+    const cutoff = Date.now() - 5 * 24 * 60 * 60 * 1000;
+    const tx = db.transaction('tts_audio', 'readwrite');
+    const store = tx.objectStore('tts_audio');
+    const req = store.getAll();
+    req.onsuccess = () => {
+      const items = (req.result || []).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      items.forEach((item, idx) => {
+        if ((item.ts || 0) < cutoff || idx >= 60) {
+          store.delete(item.key);
+        }
+      });
+    };
   }
 
   function extractChapterNumber(chap) {
@@ -349,6 +401,112 @@
       if (!silent) showToast(`Lỗi đồng bộ Cloud: ${err.message}`, 3500);
     } finally {
       if (syncBtn) syncBtn.disabled = false;
+    }
+  }
+
+  // =========================================================================
+  // 2C. GITHUB GIST 2-WAY PROGRESS & GLOSSARY SYNC
+  // =========================================================================
+  async function syncGistPush(silent = true) {
+    const gistId = (settings.gistId || '').trim();
+    const token = (settings.gistToken || '').trim();
+    if (!gistId || !token) {
+      if (!silent) showToast('Vui lòng nhập đủ Gist ID và GitHub Token');
+      return;
+    }
+    const payloadData = {
+      updatedAt: Date.now(),
+      lastNovelId: settings.lastNovelId,
+      lastChapterId: settings.lastChapterId,
+      novels: state.novels.map((n) => ({
+        id: n.id,
+        lastChapterId: n.lastChapterId,
+        glossary: n.glossary || [],
+        progress: Object.fromEntries(
+          (n.chapters || [])
+            .filter((c) => (c.scrollPercent || 0) > 0)
+            .map((c) => [c.id, Number((c.scrollPercent || 0).toFixed(4))])
+        )
+      }))
+    };
+    try {
+      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          files: {
+            'sync_data.json': { content: JSON.stringify(payloadData, null, 2) }
+          }
+        })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!silent) showToast('⬆️ Đã đẩy tiến độ & từ điển lên Gist!');
+    } catch (err) {
+      if (!silent) showToast(`Lỗi đẩy Gist: ${err.message}`, 3500);
+    }
+  }
+
+  async function syncGistPull(silent = true) {
+    const gistId = (settings.gistId || '').trim();
+    const token = (settings.gistToken || '').trim();
+    if (!gistId || !token) {
+      if (!silent) showToast('Vui lòng nhập đủ Gist ID và GitHub Token');
+      return;
+    }
+    try {
+      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json'
+        },
+        cache: 'no-store'
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const gist = await res.json();
+      const rawContent = gist?.files?.['sync_data.json']?.content;
+      if (!rawContent) {
+        if (!silent) showToast('Gist chưa có file sync_data.json — bấm "Đẩy tiến độ lên" trước');
+        return;
+      }
+      const remote = JSON.parse(rawContent);
+      if (remote.lastNovelId && remote.lastChapterId) {
+        settings.lastNovelId = remote.lastNovelId;
+        settings.lastChapterId = remote.lastChapterId;
+        saveSettings();
+      }
+      for (const rn of remote.novels || []) {
+        const ln = getNovel(rn.id);
+        if (!ln) continue;
+        if (rn.lastChapterId) ln.lastChapterId = rn.lastChapterId;
+        if (Array.isArray(rn.glossary)) {
+          ln.glossary = ln.glossary || [];
+          const keys = new Set(ln.glossary.map((g) => `${g.src}=>${g.dst}`));
+          for (const g of rn.glossary) {
+            const k = `${g.src}=>${g.dst}`;
+            if (!keys.has(k)) {
+              ln.glossary.push(g);
+              keys.add(k);
+            }
+          }
+        }
+        const prog = rn.progress || {};
+        for (const c of ln.chapters || []) {
+          if (typeof prog[c.id] === 'number') {
+            c.scrollPercent = prog[c.id];
+            saveProgressSync(ln.id, c.id, prog[c.id]);
+          }
+        }
+        await dbSaveNovel(ln);
+      }
+      state.novels = await dbGetAllNovels();
+      renderLibrary();
+      if (!silent) showToast('⬇️ Đã đồng bộ tiến độ từ Gist!');
+    } catch (err) {
+      if (!silent) showToast(`Lỗi tải Gist: ${err.message}`, 3500);
     }
   }
 
@@ -600,7 +758,7 @@
       pos += 46 + nameLen + extraLen + commentLen;
     }
 
-    async function readText(name) {
+    async function readBytes(name) {
       const entry = entries.get(name);
       if (!entry) return null;
       const lNameLen = view.getUint16(entry.localOffset + 26, true);
@@ -609,7 +767,7 @@
       const slice = bytes.subarray(dataStart, dataStart + entry.compSize);
 
       if (entry.method === 0) {
-        return decoder.decode(slice);
+        return slice;
       }
       if (entry.method === 8) {
         if (typeof DecompressionStream === 'undefined') {
@@ -617,13 +775,17 @@
         }
         const ds = new DecompressionStream('deflate-raw');
         const stream = new Blob([slice]).stream().pipeThrough(ds);
-        const buf = await new Response(stream).arrayBuffer();
-        return decoder.decode(buf);
+        return new Uint8Array(await new Response(stream).arrayBuffer());
       }
       throw new Error(`Không hỗ trợ phương thức nén ZIP (${entry.method})`);
     }
 
-    return { names: Array.from(entries.keys()), readText };
+    async function readText(name) {
+      const raw = await readBytes(name);
+      return raw ? decoder.decode(raw) : null;
+    }
+
+    return { names: Array.from(entries.keys()), readText, readBytes };
   }
 
   function normalizeZipPath(baseDir, relHref) {
@@ -677,6 +839,8 @@
       spinePaths = zip.names.filter((n) => /\.(xhtml|html|htm)$/i.test(n)).sort();
     }
 
+    const epubId = uid();
+    const imgCache = new Map();
     const chapters = [];
     let idx = 1;
     for (const path of spinePaths) {
@@ -684,6 +848,29 @@
       if (!htmlText) continue;
       const doc = parser.parseFromString(htmlText, 'text/html');
       doc.querySelectorAll('script, style, nav').forEach((el) => el.remove());
+
+      const baseDir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+      const imgNodes = Array.from(doc.querySelectorAll('img, image'));
+      for (const imgEl of imgNodes) {
+        const src = imgEl.getAttribute('src') || imgEl.getAttribute('xlink:href') || imgEl.getAttribute('href');
+        if (!src) continue;
+        const zipImgPath = normalizeZipPath(baseDir, src);
+        let mediaKey = imgCache.get(zipImgPath);
+        if (!mediaKey) {
+          const imgBytes = await zip.readBytes(zipImgPath);
+          if (imgBytes && imgBytes.length > 0) {
+            mediaKey = `${epubId}:${zipImgPath}`;
+            const ext = zipImgPath.split('.').pop().toLowerCase();
+            const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
+            await dbPutMedia('epub_images', { key: mediaKey, blob: new Blob([imgBytes], { type: mime }) });
+            imgCache.set(zipImgPath, mediaKey);
+          }
+        }
+        if (mediaKey) {
+          const marker = doc.createTextNode(`\n[[IMG:${mediaKey}]]\n`);
+          imgEl.replaceWith(marker);
+        }
+      }
 
       const headingEl = doc.querySelector('h1, h2, h3');
       const heading = headingEl ? headingEl.textContent.trim() : '';
@@ -696,7 +883,7 @@
         .replace(/\n{3,}/g, '\n\n')
         .trim();
 
-      if (body.length < 300) continue;
+      if (body.length < 250 && !body.includes('[[IMG:')) continue;
       const chapTitle = heading || `Chương ${idx}`;
       const lowerTitle = chapTitle.toLowerCase();
       if (
@@ -808,11 +995,24 @@ Quy tắc:
 
   async function translateChapter(novel, chapter) {
     const sysPrompt = buildSystemPrompt(novel);
+    const chapters = novel.chapters || [];
+    const idx = chapters.findIndex((c) => c.id === chapter.id);
+    let contextPrefix = '';
+    if (idx > 0) {
+      const prev = chapters[idx - 1];
+      const prevText = (prev?.translated || prev?.raw || '').trim();
+      if (prevText) {
+        const tail = prevText.slice(-500).trim();
+        contextPrefix = `[Ngữ cảnh cuối chương trước để giữ đúng xưng hô & mạch văn — KHÔNG dịch lại phần này]:\n${tail}\n\n[Nội dung cần biên dịch]:\n`;
+      }
+    }
+
     const chunks = splitIntoChunks(chapter.raw, 25000);
     const translatedParts = [];
 
     for (let i = 0; i < chunks.length; i++) {
-      const part = await callGemini(sysPrompt, chunks[i]);
+      const payload = i === 0 && contextPrefix ? `${contextPrefix}${chunks[i]}` : chunks[i];
+      const part = await callGemini(sysPrompt, payload);
       translatedParts.push(part);
     }
 
@@ -1085,6 +1285,14 @@ Quy tắc:
     const bodyEl = $('reader-body');
     const paragraphs = text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
     bodyEl.innerHTML = renderFormattedParagraphs(paragraphs);
+    // Hydrate any embedded EPUB images from IndexedDB
+    bodyEl.querySelectorAll('img[data-epub-img]').forEach(async (imgEl) => {
+      const key = imgEl.dataset.epubImg;
+      const rec = await dbGetMedia('epub_images', key);
+      if (rec?.blob) {
+        imgEl.src = URL.createObjectURL(rec.blob);
+      }
+    });
 
     const hasPrev = idx > 0;
     const hasNext = idx < total - 1;
@@ -1340,6 +1548,18 @@ Quy tắc:
     if (!sel) return;
     sel.innerHTML = '';
 
+    if (settings.edgeWorkerUrl?.trim()) {
+      const edgeGroup = document.createElement('optgroup');
+      edgeGroup.label = '🌐 Giọng Edge (Miễn phí - Chạy nền)';
+      EDGE_TTS_VOICES.forEach((v) => {
+        const opt = document.createElement('option');
+        opt.value = v.id;
+        opt.textContent = `🌐 ${v.name} (${v.desc})`;
+        edgeGroup.appendChild(opt);
+      });
+      sel.appendChild(edgeGroup);
+    }
+
     const aiGroup = document.createElement('optgroup');
     aiGroup.label = '🎙️ Giọng AI (10 lượt/ngày Free)';
     AI_TTS_VOICES.forEach((v) => {
@@ -1376,11 +1596,71 @@ Quy tắc:
     const hasOption = Array.from(sel.options).some((o) => o.value === saved);
     if (hasOption) {
       sel.value = saved;
+    } else if (settings.edgeWorkerUrl?.trim()) {
+      sel.value = 'edge:vi-VN-HoaiMyNeural';
     } else if (settings.apiKey) {
       sel.value = 'ai:Charon';
     } else {
       sel.value = sysGroup.querySelector('option')?.value || 'ai:Charon';
     }
+  }
+
+  // Clean decorative symbols/brackets ONLY when feeding TTS (keeps visible text untouched)
+  function cleanTextForTTS(rawText) {
+    return String(rawText || '')
+      .replace(/\[\[IMG:[^\]]+\]\]/g, '')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/[*_~`#>]+/g, ' ')
+      .replace(/[\[\]【】「」『』]/g, ' ')
+      .replace(/[-–—]{3,}/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // Tiny 1-second silent WAV loop to keep mobile browser audio focus alive only during sys TTS
+  function startSilentLoop() {
+    if (!state.tts.silentUrl) {
+      const sampleRate = 8000;
+      const dataLen = sampleRate * 2; // 1s 16-bit mono silence
+      const buf = new ArrayBuffer(44 + dataLen);
+      const view = new DataView(buf);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + dataLen, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, dataLen, true);
+      state.tts.silentUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    }
+    if (!state.tts.silentAudio) {
+      state.tts.silentAudio = new Audio(state.tts.silentUrl);
+      state.tts.silentAudio.loop = true;
+      state.tts.silentAudio.volume = 0.01;
+    }
+    state.tts.silentAudio.play().catch(() => {});
+  }
+
+  function stopSilentLoop() {
+    if (state.tts.silentAudio) {
+      state.tts.silentAudio.pause();
+      state.tts.silentAudio.currentTime = 0;
+    }
+  }
+
+  function hashString(str) {
+    let h = 5381;
+    for (let i = 0; i < str.length; i++) {
+      h = ((h << 5) + h) ^ str.charCodeAt(i);
+    }
+    return (h >>> 0).toString(36);
   }
 
   function pickVietnameseVoice() {
@@ -1433,6 +1713,22 @@ Quy tắc:
     return new Blob([buffer], { type: 'audio/wav' });
   }
 
+  async function fetchEdgeTTSBlob(text, voiceName, signal) {
+    const base = (settings.edgeWorkerUrl || '').trim().replace(/\/+$/, '');
+    if (!base) throw new Error('Chưa nhập Link Cloudflare Worker Edge TTS');
+    const res = await fetch(base, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({ text, voice: voiceName })
+    });
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      throw new Error(`Edge Worker lỗi (${res.status}): ${errTxt.slice(0, 120)}`);
+    }
+    return await res.blob();
+  }
+
   async function fetchGeminiTTSBlob(text, voiceName, signal) {
     if (!settings.apiKey) {
       throw new Error('Cần nhập Gemini API Key trong Cài đặt để dùng giọng đọc AI');
@@ -1474,7 +1770,7 @@ Quy tắc:
       const start = i;
       const offsets = [];
       while (i < nodes.length) {
-        const t = (nodes[i].textContent || '').trim();
+        const t = cleanTextForTTS(nodes[i].textContent || '');
         if (t) {
           // ~3800 chars per request (~3-4 requests per full chapter instead of 12)
           if (text && text.length + t.length > 3800) break;
@@ -1491,10 +1787,24 @@ Quy tắc:
     return chunks;
   }
 
-  function getOrFetchAIChunk(chunkIdx, voiceName, signal) {
+  function getOrFetchAIChunk(chunkIdx, voiceId, signal) {
     if (chunkIdx < 0 || chunkIdx >= state.tts.chunks.length) return null;
     if (!state.tts.cache.has(chunkIdx)) {
-      const p = fetchGeminiTTSBlob(state.tts.chunks[chunkIdx].text, voiceName, signal);
+      const rawText = state.tts.chunks[chunkIdx].text;
+      const cacheKey = `${voiceId}:${hashString(rawText)}`;
+      const p = (async () => {
+        const cached = await dbGetMedia('tts_audio', cacheKey);
+        if (cached?.blob) return cached.blob;
+
+        let blob;
+        if (voiceId.startsWith('edge:')) {
+          blob = await fetchEdgeTTSBlob(rawText, voiceId.replace(/^edge:/, ''), signal);
+        } else {
+          blob = await fetchGeminiTTSBlob(rawText, voiceId.replace(/^ai:/, '') || 'Charon', signal);
+        }
+        await dbPutMedia('tts_audio', { key: cacheKey, blob, ts: Date.now() });
+        return blob;
+      })();
       state.tts.cache.set(chunkIdx, p);
     }
     return state.tts.cache.get(chunkIdx);
@@ -1502,7 +1812,7 @@ Quy tắc:
 
   async function playCurrentAIChunk() {
     const token = state.tts.sessionToken;
-    if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
+    if (!state.tts.active || state.tts.paused || (state.tts.mode !== 'ai' && state.tts.mode !== 'edge')) return;
 
     if (state.tts.chunkIdx >= state.tts.chunks.length) {
       clearTTSHighlight();
@@ -1526,7 +1836,7 @@ Quy tắc:
     }
 
     const chunk = state.tts.chunks[state.tts.chunkIdx];
-    const voiceName = (settings.ttsVoiceURI || 'ai:Charon').replace(/^ai:/, '') || 'Charon';
+    const voiceId = settings.ttsVoiceURI || 'ai:Charon';
     state.tts.activeNodeIdx = chunk.start;
     const firstNode = state.tts.nodes[chunk.start];
     if (firstNode) {
@@ -1538,18 +1848,18 @@ Quy tắc:
     $('btn-tts-playpause').textContent = '⏳ Đang tạo...';
     try {
       const signal = state.tts.abortController?.signal;
-      const blob = await getOrFetchAIChunk(state.tts.chunkIdx, voiceName, signal);
+      const blob = await getOrFetchAIChunk(state.tts.chunkIdx, voiceId, signal);
       if (token !== state.tts.sessionToken || !state.tts.active || state.tts.paused) return;
 
       // Pre-fetch next chunk immediately so transition is gapless
       if (state.tts.chunkIdx + 1 < state.tts.chunks.length) {
-        getOrFetchAIChunk(state.tts.chunkIdx + 1, voiceName, signal)?.catch(() => {});
+        getOrFetchAIChunk(state.tts.chunkIdx + 1, voiceId, signal)?.catch(() => {});
       }
 
       if (!state.tts.audio) {
         state.tts.audio = new Audio();
         state.tts.audio.addEventListener('timeupdate', () => {
-          if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
+          if (!state.tts.active || state.tts.paused || (state.tts.mode !== 'ai' && state.tts.mode !== 'edge')) return;
           const dur = state.tts.audio.duration;
           if (!dur || !Number.isFinite(dur)) return;
           const curChunk = state.tts.chunks[state.tts.chunkIdx];
@@ -1574,14 +1884,14 @@ Quy tắc:
           }
         });
         state.tts.audio.addEventListener('ended', () => {
-          if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
+          if (!state.tts.active || state.tts.paused || (state.tts.mode !== 'ai' && state.tts.mode !== 'edge')) return;
           state.tts.chunkIdx++;
           playCurrentAIChunk();
         });
         state.tts.audio.addEventListener('error', () => {
-          if (!state.tts.active || state.tts.mode !== 'ai') return;
+          if (!state.tts.active || (state.tts.mode !== 'ai' && state.tts.mode !== 'edge')) return;
           stopTTS();
-          showToast('Lỗi phát âm thanh AI');
+          showToast('Lỗi phát âm thanh');
         });
       }
 
@@ -1674,7 +1984,7 @@ Quy tắc:
     }
 
     const node = state.tts.nodes[state.tts.index];
-    const text = (node.textContent || '').trim();
+    const text = cleanTextForTTS(node.textContent || '');
     if (!text) {
       state.tts.index++;
       speakNextParagraph(needsCancel);
@@ -1761,8 +2071,9 @@ Quy tắc:
     updateMediaSession(true);
     updateAutoScrollPill();
 
-    if (finalVoice.startsWith('ai:')) {
-      state.tts.mode = 'ai';
+    if (finalVoice.startsWith('ai:') || finalVoice.startsWith('edge:')) {
+      stopSilentLoop();
+      state.tts.mode = finalVoice.startsWith('edge:') ? 'edge' : 'ai';
       state.tts.chunks = buildAITTSChunks(nodes, startIndex);
       state.tts.chunkIdx = 0;
       playCurrentAIChunk();
@@ -1773,13 +2084,14 @@ Quy tắc:
         return;
       }
       state.tts.mode = 'sys';
+      startSilentLoop();
       speakNextParagraph(true);
     }
   }
 
   function togglePauseTTS() {
     if (!state.tts.active) return;
-    if (state.tts.mode === 'ai') {
+    if (state.tts.mode === 'ai' || state.tts.mode === 'edge') {
       if (state.tts.paused) {
         state.tts.paused = false;
         $('btn-tts-playpause').textContent = '⏸ Dừng';
@@ -1805,9 +2117,11 @@ Quy tắc:
       $('btn-tts-playpause').textContent = '⏸ Dừng';
       updateMediaSession(true);
       updateAutoScrollPill();
+      startSilentLoop();
       speakNextParagraph(true);
     } else {
       state.tts.paused = true;
+      stopSilentLoop();
       window.speechSynthesis.cancel();
       $('btn-tts-playpause').textContent = '▶ Tiếp tục';
       updateMediaSession(false);
@@ -1824,6 +2138,7 @@ Quy tắc:
       try { state.tts.abortController.abort(); } catch {}
       state.tts.abortController = null;
     }
+    stopSilentLoop();
     state.tts.nodes = [];
     state.tts.chunks = [];
     state.tts.cache.clear();
@@ -1895,6 +2210,9 @@ Quy tắc:
       $('setting-custom-prompt').value = settings.customPrompt || '';
       $('setting-pretranslate').checked = Boolean(settings.preTranslateNext);
       $('setting-cloud-url').value = settings.cloudSyncUrl || './data/library.json';
+      $('setting-edge-url').value = settings.edgeWorkerUrl || '';
+      $('setting-gist-id').value = settings.gistId || '';
+      $('setting-gist-token').value = settings.gistToken || '';
       openModal('modal-settings');
     };
 
@@ -1915,10 +2233,28 @@ Quy tắc:
       settings.customPrompt = $('setting-custom-prompt').value.trim();
       settings.preTranslateNext = $('setting-pretranslate').checked;
       settings.cloudSyncUrl = $('setting-cloud-url').value.trim() || './data/library.json';
+      settings.edgeWorkerUrl = $('setting-edge-url').value.trim();
+      settings.gistId = $('setting-gist-id').value.trim();
+      settings.gistToken = $('setting-gist-token').value.trim();
       saveSettings();
+      populateTTSVoices();
       closeModal('modal-settings');
       renderLibrary();
       showToast('Đã lưu cài đặt');
+    });
+
+    // GitHub Gist 2-way progress sync
+    $('btn-gist-pull').addEventListener('click', () => {
+      settings.gistId = $('setting-gist-id').value.trim();
+      settings.gistToken = $('setting-gist-token').value.trim();
+      saveSettings();
+      syncGistPull(false);
+    });
+    $('btn-gist-push').addEventListener('click', () => {
+      settings.gistId = $('setting-gist-id').value.trim();
+      settings.gistToken = $('setting-gist-token').value.trim();
+      saveSettings();
+      syncGistPush(false);
     });
 
     // Backup Export / Import
@@ -2311,7 +2647,7 @@ Quy tắc:
       $('tts-rate-val').textContent = `${settings.ttsRate}x`;
       saveSettings();
       if (state.tts.active && !state.tts.paused) {
-        if (state.tts.mode === 'ai' && state.tts.audio) {
+        if ((state.tts.mode === 'ai' || state.tts.mode === 'edge') && state.tts.audio) {
           state.tts.audio.playbackRate = settings.ttsRate;
         } else {
           speakNextParagraph(true);
@@ -2322,7 +2658,7 @@ Quy tắc:
       settings.ttsVoiceURI = e.target.value;
       saveSettings();
       if (state.tts.active) {
-        const curIdx = state.tts.mode === 'ai'
+        const curIdx = (state.tts.mode === 'ai' || state.tts.mode === 'edge')
           ? (state.tts.chunks[state.tts.chunkIdx]?.start ?? 0)
           : state.tts.index;
         stopTTS();
@@ -2363,7 +2699,7 @@ Quy tắc:
         if (tappedNode) {
           const idx = state.tts.nodes.indexOf(tappedNode);
           if (idx !== -1) {
-            if (state.tts.mode === 'ai') {
+            if (state.tts.mode === 'ai' || state.tts.mode === 'edge') {
               startTTS(false, idx);
             } else {
               state.tts.index = idx;
@@ -2553,6 +2889,7 @@ Quy tắc:
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         saveCurrentScrollPosition(true);
+        syncGistPush(true);
         releaseWakeLock();
       } else if (state.autoScroll.active) {
         requestWakeLock();
@@ -2619,6 +2956,12 @@ Quy tắc:
     };
 
     for (const raw of paragraphs) {
+      const imgMatch = raw.match(/^\[\[IMG:([^\]]+)\]\]$/);
+      if (imgMatch) {
+        flushQuotes();
+        out.push(`<div class="epub-image-wrap"><img data-epub-img="${escapeHtml(imgMatch[1])}" alt="Minh họa" loading="lazy" /></div>`);
+        continue;
+      }
       if (/^[-*_]{3,}$/.test(raw)) {
         flushQuotes();
         out.push('<hr class="scene-break" />');
@@ -2659,13 +3002,19 @@ Quy tắc:
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
+    // Request persistent browser storage so Coc Coc won't evict IndexedDB under low space
+    if (navigator.storage?.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+
     try {
       db = await openDB();
+      pruneTTSAudioCache();
       state.novels = await dbGetAllNovels();
       renderLibrary();
-      // Auto-sync silently from cloud when opened over HTTP(S)
+      // Auto-sync silently from cloud + Gist when opened over HTTP(S)
       if (location.protocol.startsWith('http')) {
-        syncFromCloud(true);
+        syncFromCloud(true).then(() => syncGistPull(true));
       }
     } catch (err) {
       showToast('Không thể khởi tạo bộ nhớ trình duyệt: ' + err.message, 4000);
