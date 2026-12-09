@@ -81,7 +81,10 @@
       mode: 'sys', // 'ai' | 'sys'
       nodes: [],
       index: 0,
+      activeNodeIdx: -1,
       utterance: null,
+      speakTimer: null,
+      abortController: null,
       audio: null,
       audioUrl: null,
       chunks: [],
@@ -1338,7 +1341,7 @@ Quy tắc:
     sel.innerHTML = '';
 
     const aiGroup = document.createElement('optgroup');
-    aiGroup.label = '🎙️ Giọng AI (Chạy nền / Tắt màn hình)';
+    aiGroup.label = '🎙️ Giọng AI (10 lượt/ngày Free)';
     AI_TTS_VOICES.forEach((v) => {
       const opt = document.createElement('option');
       opt.value = v.id;
@@ -1430,7 +1433,7 @@ Quy tắc:
     return new Blob([buffer], { type: 'audio/wav' });
   }
 
-  async function fetchGeminiTTSBlob(text, voiceName) {
+  async function fetchGeminiTTSBlob(text, voiceName, signal) {
     if (!settings.apiKey) {
       throw new Error('Cần nhập Gemini API Key trong Cài đặt để dùng giọng đọc AI');
     }
@@ -1441,6 +1444,7 @@ Quy tắc:
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal,
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: promptText }] }],
         generationConfig: {
@@ -1487,10 +1491,10 @@ Quy tắc:
     return chunks;
   }
 
-  function getOrFetchAIChunk(chunkIdx, voiceName) {
+  function getOrFetchAIChunk(chunkIdx, voiceName, signal) {
     if (chunkIdx < 0 || chunkIdx >= state.tts.chunks.length) return null;
     if (!state.tts.cache.has(chunkIdx)) {
-      const p = fetchGeminiTTSBlob(state.tts.chunks[chunkIdx].text, voiceName);
+      const p = fetchGeminiTTSBlob(state.tts.chunks[chunkIdx].text, voiceName, signal);
       state.tts.cache.set(chunkIdx, p);
     }
     return state.tts.cache.get(chunkIdx);
@@ -1533,12 +1537,13 @@ Quy tắc:
 
     $('btn-tts-playpause').textContent = '⏳ Đang tạo...';
     try {
-      const blob = await getOrFetchAIChunk(state.tts.chunkIdx, voiceName);
+      const signal = state.tts.abortController?.signal;
+      const blob = await getOrFetchAIChunk(state.tts.chunkIdx, voiceName, signal);
       if (token !== state.tts.sessionToken || !state.tts.active || state.tts.paused) return;
 
       // Pre-fetch next chunk immediately so transition is gapless
       if (state.tts.chunkIdx + 1 < state.tts.chunks.length) {
-        getOrFetchAIChunk(state.tts.chunkIdx + 1, voiceName)?.catch(() => {});
+        getOrFetchAIChunk(state.tts.chunkIdx + 1, voiceName, signal)?.catch(() => {});
       }
 
       if (!state.tts.audio) {
@@ -1588,18 +1593,22 @@ Quy tắc:
       $('btn-tts-playpause').textContent = '⏸ Dừng';
       updateMediaSession(true);
     } catch (err) {
-      if (token !== state.tts.sessionToken) return;
+      if (err?.name === 'AbortError' || token !== state.tts.sessionToken || !state.tts.active) return;
       const resumeIdx = chunk.start;
       const isQuota = /quota|429|limit/i.test(err.message || '');
       if (isQuota && 'speechSynthesis' in window) {
-        showToast('Giọng AI đã hết 10 lượt/ngày (Free Tier) — tự chuyển sang giọng máy!', 4000);
+        // Persist switch to sys voice BEFORE restarting so populateTTSVoices() never loops back to AI!
         const sysOpt = Array.from($('tts-voice-select').options).find((o) => o.value.startsWith('sys:'));
-        if (sysOpt) $('tts-voice-select').value = sysOpt.value;
-        startTTS(false, resumeIdx);
+        const sysVal = sysOpt ? sysOpt.value : 'sys:default';
+        settings.ttsVoiceURI = sysVal;
+        saveSettings();
+        $('tts-voice-select').value = sysVal;
+        showToast('Giọng AI đã hết 10 lượt/ngày — đã chuyển sang giọng máy miễn phí!', 3500);
+        startTTS(false, resumeIdx, sysVal);
         return;
       }
       stopTTS();
-      showToast(`Giọng AI: ${isQuota ? 'Đã hết hạn mức miễn phí hôm nay (10 lượt/ngày)' : err.message}`, 4000);
+      showToast(`Giọng AI: ${isQuota ? 'Đã hết 10 lượt/ngày (Free Tier)' : err.message}`, 4000);
     }
   }
 
@@ -1694,34 +1703,44 @@ Quy tắc:
     };
 
     state.tts.utterance = utter;
+    clearTimeout(state.tts.speakTimer);
+    const tok = state.tts.sessionToken;
     if (needsCancel) {
       window.speechSynthesis.cancel();
-      // Small delay prevents Android Chromium from swallowing speak() right after cancel()
-      setTimeout(() => {
-        if (state.tts.active && !state.tts.paused && state.tts.utterance === utter) {
+      state.tts.speakTimer = setTimeout(() => {
+        if (state.tts.active && !state.tts.paused && state.tts.sessionToken === tok && state.tts.utterance === utter) {
           window.speechSynthesis.speak(utter);
         }
-      }, 60);
+      }, 80);
     } else {
       window.speechSynthesis.speak(utter);
     }
   }
 
-  function startTTS(fromStart = false, jumpIndex = null) {
+  function startTTS(fromStart = false, jumpIndex = null, forcedVoice = null) {
     stopAutoScroll();
     const nodes = Array.from(document.querySelectorAll('#reader-body p, #reader-body .quote-line'));
     if (nodes.length === 0) return;
 
+    // Abort any previous in-flight AI TTS request cleanly
+    if (state.tts.abortController) {
+      try { state.tts.abortController.abort(); } catch {}
+    }
+    state.tts.abortController = new AbortController();
+    clearTimeout(state.tts.speakTimer);
+
     populateTTSVoices();
-    const selectedVoice = $('tts-voice-select').value || settings.ttsVoiceURI || 'ai:Charon';
-    const useAI = selectedVoice.startsWith('ai:');
-    if (useAI && !settings.apiKey) {
+    if (forcedVoice) {
+      $('tts-voice-select').value = forcedVoice;
+    }
+    const selectedVoice = $('tts-voice-select').value || settings.ttsVoiceURI || 'sys:default';
+    if (selectedVoice.startsWith('ai:') && !settings.apiKey) {
       showToast('Chưa có Gemini API Key — tự chuyển sang giọng máy miễn phí', 3000);
       const fallbackOpt = Array.from($('tts-voice-select').options).find((o) => o.value.startsWith('sys:'));
       if (fallbackOpt) $('tts-voice-select').value = fallbackOpt.value;
     }
 
-    const finalVoice = $('tts-voice-select').value;
+    const finalVoice = $('tts-voice-select').value || 'sys:default';
     settings.ttsVoiceURI = finalVoice;
     saveSettings();
 
@@ -1732,6 +1751,9 @@ Quy tắc:
     state.tts.index = startIndex;
     state.tts.sessionToken++;
     state.tts.cache.clear();
+    if (state.tts.audio) {
+      state.tts.audio.pause();
+    }
 
     $('tts-control-row').classList.remove('hidden');
     $('btn-tts-playpause').textContent = '⏸ Dừng';
@@ -1797,6 +1819,11 @@ Quy tắc:
     state.tts.active = false;
     state.tts.paused = false;
     state.tts.sessionToken++;
+    clearTimeout(state.tts.speakTimer);
+    if (state.tts.abortController) {
+      try { state.tts.abortController.abort(); } catch {}
+      state.tts.abortController = null;
+    }
     state.tts.nodes = [];
     state.tts.chunks = [];
     state.tts.cache.clear();
@@ -2328,7 +2355,11 @@ Quy tắc:
     $('reader-content-wrap').addEventListener('click', (e) => {
       if (e.target.closest('button')) return;
       if (state.tts.active) {
-        const tappedNode = e.target.closest('#reader-body p, #reader-body .quote-line');
+        let tappedNode = e.target.closest('#reader-body p, #reader-body .quote-line');
+        if (!tappedNode) {
+          const quoteBlock = e.target.closest('#reader-body .reader-quote');
+          if (quoteBlock) tappedNode = quoteBlock.querySelector('.quote-line');
+        }
         if (tappedNode) {
           const idx = state.tts.nodes.indexOf(tappedNode);
           if (idx !== -1) {

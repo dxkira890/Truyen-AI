@@ -233,15 +233,15 @@
         <input type="range" id="autoscroll-speed" min="1" max="100" step="1" value="25" />
         <button class="icon-btn speed-step-btn" id="btn-speed-up" title="Tăng 1%" aria-label="Tăng tốc độ">+</button>
         <span id="autoscroll-speed-val" class="small muted nowrap" style="min-width:34px;text-align:right;">25%</span>
-        <label class="autonext-toggle" title="Tự chuyển sang chương kế tiếp khi đọc hết">
-          <input type="checkbox" id="chk-auto-next" checked />
-          <span class="small">Tự sang</span>
-        </label>
       </div>
 
       <div class="reader-autoscroll-row">
-        <span class="speed-label nowrap">⏰ Hẹn giờ</span>
-        <select id="sleep-timer-select" class="tts-voice-select">
+        <label class="autonext-toggle" title="Tự chuyển sang chương kế tiếp khi đọc hết">
+          <input type="checkbox" id="chk-auto-next" checked />
+          <span class="small">Tự sang chương</span>
+        </label>
+        <span class="speed-label nowrap" style="margin-left:auto;">⏰</span>
+        <select id="sleep-timer-select" class="tts-voice-select" style="max-width:165px;">
           <option value="0">Tắt hẹn giờ</option>
           <option value="15">15 phút</option>
           <option value="30">30 phút</option>
