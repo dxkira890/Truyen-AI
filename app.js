@@ -1714,8 +1714,9 @@ Quy tắc:
   }
 
   async function fetchEdgeTTSBlob(text, voiceName, signal) {
-    const base = (settings.edgeWorkerUrl || '').trim().replace(/\/+$/, '');
+    let base = (settings.edgeWorkerUrl || '').trim().replace(/\/+$/, '');
     if (!base) throw new Error('Chưa nhập Link Cloudflare Worker Edge TTS');
+    if (!/^https?:\/\//i.test(base)) base = `https://${base}`;
     const res = await fetch(base, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1918,7 +1919,8 @@ Quy tắc:
         return;
       }
       stopTTS();
-      showToast(`Giọng AI: ${isQuota ? 'Đã hết 10 lượt/ngày (Free Tier)' : err.message}`, 4000);
+      const prefix = state.tts.mode === 'edge' ? 'Giọng Edge' : 'Giọng AI';
+      showToast(`${prefix}: ${isQuota ? 'Đã hết 10 lượt/ngày (Free Tier)' : err.message}`, 4000);
     }
   }
 
