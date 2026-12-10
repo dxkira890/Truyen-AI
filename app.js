@@ -22,7 +22,6 @@
     model: 'gemini-3.5-flash',
     customPrompt: '',
     cloudSyncUrl: './data/library.json',
-    edgeWorkerUrl: '',
     gistId: '',
     gistToken: '',
     theme: 'dark',
@@ -39,11 +38,6 @@
     lastNovelId: null,
     lastChapterId: null
   };
-
-  const EDGE_TTS_VOICES = [
-    { id: 'edge:vi-VN-HoaiMyNeural', name: 'Hoài My', desc: 'Nữ - Tự nhiên, miễn phí' },
-    { id: 'edge:vi-VN-NamMinhNeural', name: 'Nam Minh', desc: 'Nam - Trầm ấm, miễn phí' }
-  ];
 
   const AI_TTS_VOICES = [
     { id: 'ai:Charon', name: 'Charon', desc: 'Nam - Trầm, kể chuyện' },
@@ -95,8 +89,6 @@
       abortController: null,
       audio: null,
       audioUrl: null,
-      silentAudio: null,
-      silentUrl: null,
       chunks: [],
       chunkIdx: 0,
       cache: new Map(), // chunkIdx -> Promise<Blob>
@@ -1548,18 +1540,6 @@ Quy tắc:
     if (!sel) return;
     sel.innerHTML = '';
 
-    if (settings.edgeWorkerUrl?.trim()) {
-      const edgeGroup = document.createElement('optgroup');
-      edgeGroup.label = '🌐 Giọng Edge (Miễn phí - Chạy nền)';
-      EDGE_TTS_VOICES.forEach((v) => {
-        const opt = document.createElement('option');
-        opt.value = v.id;
-        opt.textContent = `🌐 ${v.name} (${v.desc})`;
-        edgeGroup.appendChild(opt);
-      });
-      sel.appendChild(edgeGroup);
-    }
-
     const aiGroup = document.createElement('optgroup');
     aiGroup.label = '🎙️ Giọng AI (10 lượt/ngày Free)';
     AI_TTS_VOICES.forEach((v) => {
@@ -1596,8 +1576,6 @@ Quy tắc:
     const hasOption = Array.from(sel.options).some((o) => o.value === saved);
     if (hasOption) {
       sel.value = saved;
-    } else if (settings.edgeWorkerUrl?.trim()) {
-      sel.value = 'edge:vi-VN-HoaiMyNeural';
     } else if (settings.apiKey) {
       sel.value = 'ai:Charon';
     } else {
@@ -1615,44 +1593,6 @@ Quy tắc:
       .replace(/[-–—]{3,}/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-  }
-
-  // Tiny 1-second silent WAV loop to keep mobile browser audio focus alive only during sys TTS
-  function startSilentLoop() {
-    if (!state.tts.silentUrl) {
-      const sampleRate = 8000;
-      const dataLen = sampleRate * 2; // 1s 16-bit mono silence
-      const buf = new ArrayBuffer(44 + dataLen);
-      const view = new DataView(buf);
-      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
-      writeStr(0, 'RIFF');
-      view.setUint32(4, 36 + dataLen, true);
-      writeStr(8, 'WAVE');
-      writeStr(12, 'fmt ');
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true);
-      view.setUint16(22, 1, true);
-      view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * 2, true);
-      view.setUint16(32, 2, true);
-      view.setUint16(34, 16, true);
-      writeStr(36, 'data');
-      view.setUint32(40, dataLen, true);
-      state.tts.silentUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-    }
-    if (!state.tts.silentAudio) {
-      state.tts.silentAudio = new Audio(state.tts.silentUrl);
-      state.tts.silentAudio.loop = true;
-      state.tts.silentAudio.volume = 0.01;
-    }
-    state.tts.silentAudio.play().catch(() => {});
-  }
-
-  function stopSilentLoop() {
-    if (state.tts.silentAudio) {
-      state.tts.silentAudio.pause();
-      state.tts.silentAudio.currentTime = 0;
-    }
   }
 
   function hashString(str) {
@@ -1711,23 +1651,6 @@ Quy tắc:
     view.setUint32(40, bytes.length, true);
     new Uint8Array(buffer, 44).set(bytes);
     return new Blob([buffer], { type: 'audio/wav' });
-  }
-
-  async function fetchEdgeTTSBlob(text, voiceName, signal) {
-    let base = (settings.edgeWorkerUrl || '').trim().replace(/\/+$/, '');
-    if (!base) throw new Error('Chưa nhập Link Cloudflare Worker Edge TTS');
-    if (!/^https?:\/\//i.test(base)) base = `https://${base}`;
-    const res = await fetch(base, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal,
-      body: JSON.stringify({ text, voice: voiceName })
-    });
-    if (!res.ok) {
-      const errTxt = await res.text().catch(() => '');
-      throw new Error(`Edge Worker lỗi (${res.status}): ${errTxt.slice(0, 120)}`);
-    }
-    return await res.blob();
   }
 
   async function fetchGeminiTTSBlob(text, voiceName, signal) {
@@ -1797,12 +1720,7 @@ Quy tắc:
         const cached = await dbGetMedia('tts_audio', cacheKey);
         if (cached?.blob) return cached.blob;
 
-        let blob;
-        if (voiceId.startsWith('edge:')) {
-          blob = await fetchEdgeTTSBlob(rawText, voiceId.replace(/^edge:/, ''), signal);
-        } else {
-          blob = await fetchGeminiTTSBlob(rawText, voiceId.replace(/^ai:/, '') || 'Charon', signal);
-        }
+        const blob = await fetchGeminiTTSBlob(rawText, voiceId.replace(/^ai:/, '') || 'Charon', signal);
         await dbPutMedia('tts_audio', { key: cacheKey, blob, ts: Date.now() });
         return blob;
       })();
@@ -1813,7 +1731,7 @@ Quy tắc:
 
   async function playCurrentAIChunk() {
     const token = state.tts.sessionToken;
-    if (!state.tts.active || state.tts.paused || (state.tts.mode !== 'ai' && state.tts.mode !== 'edge')) return;
+    if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
 
     if (state.tts.chunkIdx >= state.tts.chunks.length) {
       clearTTSHighlight();
@@ -1860,7 +1778,7 @@ Quy tắc:
       if (!state.tts.audio) {
         state.tts.audio = new Audio();
         state.tts.audio.addEventListener('timeupdate', () => {
-          if (!state.tts.active || state.tts.paused || (state.tts.mode !== 'ai' && state.tts.mode !== 'edge')) return;
+          if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
           const dur = state.tts.audio.duration;
           if (!dur || !Number.isFinite(dur)) return;
           const curChunk = state.tts.chunks[state.tts.chunkIdx];
@@ -1885,14 +1803,14 @@ Quy tắc:
           }
         });
         state.tts.audio.addEventListener('ended', () => {
-          if (!state.tts.active || state.tts.paused || (state.tts.mode !== 'ai' && state.tts.mode !== 'edge')) return;
+          if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
           state.tts.chunkIdx++;
           playCurrentAIChunk();
         });
         state.tts.audio.addEventListener('error', () => {
-          if (!state.tts.active || (state.tts.mode !== 'ai' && state.tts.mode !== 'edge')) return;
+          if (!state.tts.active || state.tts.mode !== 'ai') return;
           stopTTS();
-          showToast('Lỗi phát âm thanh');
+          showToast('Lỗi phát âm thanh AI');
         });
       }
 
@@ -1919,8 +1837,7 @@ Quy tắc:
         return;
       }
       stopTTS();
-      const prefix = state.tts.mode === 'edge' ? 'Giọng Edge' : 'Giọng AI';
-      showToast(`${prefix}: ${isQuota ? 'Đã hết 10 lượt/ngày (Free Tier)' : err.message}`, 4000);
+      showToast(`Giọng AI: ${isQuota ? 'Đã hết 10 lượt/ngày (Free Tier)' : err.message}`, 4000);
     }
   }
 
@@ -2073,9 +1990,8 @@ Quy tắc:
     updateMediaSession(true);
     updateAutoScrollPill();
 
-    if (finalVoice.startsWith('ai:') || finalVoice.startsWith('edge:')) {
-      stopSilentLoop();
-      state.tts.mode = finalVoice.startsWith('edge:') ? 'edge' : 'ai';
+    if (finalVoice.startsWith('ai:')) {
+      state.tts.mode = 'ai';
       state.tts.chunks = buildAITTSChunks(nodes, startIndex);
       state.tts.chunkIdx = 0;
       playCurrentAIChunk();
@@ -2086,14 +2002,13 @@ Quy tắc:
         return;
       }
       state.tts.mode = 'sys';
-      startSilentLoop();
       speakNextParagraph(true);
     }
   }
 
   function togglePauseTTS() {
     if (!state.tts.active) return;
-    if (state.tts.mode === 'ai' || state.tts.mode === 'edge') {
+    if (state.tts.mode === 'ai') {
       if (state.tts.paused) {
         state.tts.paused = false;
         $('btn-tts-playpause').textContent = '⏸ Dừng';
@@ -2119,11 +2034,9 @@ Quy tắc:
       $('btn-tts-playpause').textContent = '⏸ Dừng';
       updateMediaSession(true);
       updateAutoScrollPill();
-      startSilentLoop();
       speakNextParagraph(true);
     } else {
       state.tts.paused = true;
-      stopSilentLoop();
       window.speechSynthesis.cancel();
       $('btn-tts-playpause').textContent = '▶ Tiếp tục';
       updateMediaSession(false);
@@ -2140,7 +2053,6 @@ Quy tắc:
       try { state.tts.abortController.abort(); } catch {}
       state.tts.abortController = null;
     }
-    stopSilentLoop();
     state.tts.nodes = [];
     state.tts.chunks = [];
     state.tts.cache.clear();
@@ -2212,7 +2124,6 @@ Quy tắc:
       $('setting-custom-prompt').value = settings.customPrompt || '';
       $('setting-pretranslate').checked = Boolean(settings.preTranslateNext);
       $('setting-cloud-url').value = settings.cloudSyncUrl || './data/library.json';
-      $('setting-edge-url').value = settings.edgeWorkerUrl || '';
       $('setting-gist-id').value = settings.gistId || '';
       $('setting-gist-token').value = settings.gistToken || '';
       openModal('modal-settings');
@@ -2235,7 +2146,6 @@ Quy tắc:
       settings.customPrompt = $('setting-custom-prompt').value.trim();
       settings.preTranslateNext = $('setting-pretranslate').checked;
       settings.cloudSyncUrl = $('setting-cloud-url').value.trim() || './data/library.json';
-      settings.edgeWorkerUrl = $('setting-edge-url').value.trim();
       settings.gistId = $('setting-gist-id').value.trim();
       settings.gistToken = $('setting-gist-token').value.trim();
       saveSettings();
@@ -2649,7 +2559,7 @@ Quy tắc:
       $('tts-rate-val').textContent = `${settings.ttsRate}x`;
       saveSettings();
       if (state.tts.active && !state.tts.paused) {
-        if ((state.tts.mode === 'ai' || state.tts.mode === 'edge') && state.tts.audio) {
+        if (state.tts.mode === 'ai' && state.tts.audio) {
           state.tts.audio.playbackRate = settings.ttsRate;
         } else {
           speakNextParagraph(true);
@@ -2660,7 +2570,7 @@ Quy tắc:
       settings.ttsVoiceURI = e.target.value;
       saveSettings();
       if (state.tts.active) {
-        const curIdx = (state.tts.mode === 'ai' || state.tts.mode === 'edge')
+        const curIdx = state.tts.mode === 'ai'
           ? (state.tts.chunks[state.tts.chunkIdx]?.start ?? 0)
           : state.tts.index;
         stopTTS();
@@ -2701,7 +2611,7 @@ Quy tắc:
         if (tappedNode) {
           const idx = state.tts.nodes.indexOf(tappedNode);
           if (idx !== -1) {
-            if (state.tts.mode === 'ai' || state.tts.mode === 'edge') {
+            if (state.tts.mode === 'ai') {
               startTTS(false, idx);
             } else {
               state.tts.index = idx;
