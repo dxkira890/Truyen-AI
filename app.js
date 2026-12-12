@@ -29,6 +29,8 @@
     lineHeight: 1.7,
     paraGap: 0.75,
     brightness: 95,
+    readerPadding: 'normal',
+    textIndent: false,
     fontFamily: 'sans',
     autoScrollSpeed: 25,
     autoNext: true,
@@ -532,6 +534,9 @@
     root.setProperty('--reader-lh', String(settings.lineHeight));
     root.setProperty('--reader-para-gap', `${settings.paraGap}em`);
     root.setProperty('--reader-brightness', String((settings.brightness || 95) / 100));
+    const padMap = { narrow: '0.7rem', normal: '1.15rem', wide: '1.85rem' };
+    root.setProperty('--reader-pad', padMap[settings.readerPadding] || '1.15rem');
+    root.setProperty('--reader-indent', settings.textIndent ? '1.5em' : '0em');
     root.setProperty(
       '--reader-font',
       settings.fontFamily === 'serif'
@@ -551,6 +556,8 @@
     $('range-brightness').value = settings.brightness;
     $('val-brightness').textContent = settings.brightness;
     $('select-font-family').value = settings.fontFamily;
+    $('select-reader-padding').value = settings.readerPadding || 'normal';
+    $('chk-text-indent').checked = Boolean(settings.textIndent);
     $('chk-auto-next').checked = Boolean(settings.autoNext);
     $('tts-rate').value = settings.ttsRate;
     $('tts-rate-val').textContent = `${settings.ttsRate}x`;
@@ -867,6 +874,21 @@
       const headingEl = doc.querySelector('h1, h2, h3');
       const heading = headingEl ? headingEl.textContent.trim() : '';
       const target = doc.body || doc.documentElement;
+      // Preserve <table> skill/status/dialog boxes as blockquote lines (>)
+      target.querySelectorAll('table').forEach((tbl) => {
+        const rows = Array.from(tbl.querySelectorAll('tr, p'))
+          .map((el) => el.textContent.replace(/\s+/g, ' ').trim())
+          .filter(Boolean);
+        // Deduplicate if tr and p inside tr both matched
+        const uniqueLines = [];
+        for (const r of rows) {
+          if (!uniqueLines.includes(r)) uniqueLines.push(r);
+        }
+        if (uniqueLines.length > 0) {
+          const boxText = '\n\n' + uniqueLines.map((l) => `> ${l}`).join('\n') + '\n\n';
+          tbl.replaceWith(doc.createTextNode(boxText));
+        }
+      });
       target.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
       target.querySelectorAll('p, div, h1, h2, h3, li').forEach((el) => el.append('\n'));
 
@@ -1588,7 +1610,7 @@ Quy tắc:
     return String(rawText || '')
       .replace(/\[\[IMG:[^\]]+\]\]/g, '')
       .replace(/https?:\/\/\S+/g, '')
-      .replace(/[*_~`#>]+/g, ' ')
+      .replace(/[*_~`#>+=|✦•·]+/g, ' ')
       .replace(/[\[\]【】「」『』]/g, ' ')
       .replace(/[-–—]{3,}/g, ' ')
       .replace(/\s+/g, ' ')
@@ -2789,6 +2811,18 @@ Quy tắc:
       applyAppearance();
     });
 
+    $('select-reader-padding').addEventListener('change', (e) => {
+      settings.readerPadding = e.target.value;
+      saveSettings();
+      applyAppearance();
+    });
+
+    $('chk-text-indent').addEventListener('change', (e) => {
+      settings.textIndent = e.target.checked;
+      saveSettings();
+      applyAppearance();
+    });
+
     // Modal close buttons & backdrops
     document.querySelectorAll('.modal-close').forEach((btn) => {
       btn.addEventListener('click', () => closeModal(btn.dataset.close));
@@ -2860,10 +2894,12 @@ Quy tắc:
 
     const flushQuotes = () => {
       if (quoteGroup.length === 0) return;
+      const isShortBox = quoteGroup.length <= 4 && quoteGroup.every((l) => l.length <= 70);
+      const cls = isShortBox ? 'reader-box' : 'reader-quote';
       const inner = quoteGroup
         .map((line) => `<div class="quote-line">${formatInlineMarkdown(escapeHtml(line))}</div>`)
         .join('');
-      out.push(`<blockquote class="reader-quote">${inner}</blockquote>`);
+      out.push(`<blockquote class="${cls}">${inner}</blockquote>`);
       quoteGroup = [];
     };
 
@@ -2874,9 +2910,9 @@ Quy tắc:
         out.push(`<div class="epub-image-wrap"><img data-epub-img="${escapeHtml(imgMatch[1])}" alt="Minh họa" loading="lazy" /></div>`);
         continue;
       }
-      if (/^[-*_]{3,}$/.test(raw)) {
+      if (/^(?:[-*_~=✦•·]\s*){3,}$/.test(raw)) {
         flushQuotes();
-        out.push('<hr class="scene-break" />');
+        out.push('<div class="scene-break">✦ &nbsp; ✦ &nbsp; ✦</div>');
         continue;
       }
 
