@@ -1,4 +1,4 @@
-const CACHE_NAME = 'truyen-ai-v19';
+const CACHE_NAME = 'truyen-ai-v20';
 const ASSETS = [
   './',
   './index.html',

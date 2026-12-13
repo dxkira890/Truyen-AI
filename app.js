@@ -36,7 +36,7 @@
     autoNext: true,
     preTranslateNext: true,
     ttsRate: 1.1,
-    ttsVoiceURI: 'ai:Charon',
+    ttsVoiceURI: '',
     lastNovelId: null,
     lastChapterId: null
   };
@@ -1239,7 +1239,7 @@ Quy tắc:
   // =========================================================================
   // 8. READER VIEW, POSITION SAVING & AUTO-SCROLL
   // =========================================================================
-  function openReader(novelId, chapterId) {
+  function openReader(novelId, chapterId, opts = {}) {
     const novel = getNovel(novelId);
     const chap = getChapter(novel, chapterId);
     if (!novel || !chap) return;
@@ -1258,16 +1258,23 @@ Quy tắc:
     switchView('view-reader');
     setBarsVisible(true);
 
-    // Restore exact scroll position (if >= 98% done, start fresh from top)
+    // Reset scroll immediately so auto-scroll / chapter transitions never inherit previous chapter's bottom scrollTop
+    const scroller = $('reader-scroll-area');
+    scroller.scrollTop = 0;
+    state.autoScroll.exactTop = 0;
+
+    // Restore exact scroll position (unless explicitly starting from top on next-chapter transition)
     requestAnimationFrame(() => {
-      const scroller = $('reader-scroll-area');
       const maxScroll = scroller.scrollHeight - scroller.clientHeight;
       const syncProg = getProgressSync(novel.id, chap.id);
       const savedPct = syncProg ? syncProg.scrollPercent : (chap.scrollPercent || 0);
-      if (maxScroll > 0 && savedPct > 0 && savedPct < 0.98) {
-        scroller.scrollTop = Math.round(savedPct * maxScroll);
+      if (!opts.startFromTop && maxScroll > 0 && savedPct > 0 && savedPct < 0.98) {
+        const target = Math.round(savedPct * maxScroll);
+        scroller.scrollTop = target;
+        state.autoScroll.exactTop = target;
       } else {
         scroller.scrollTop = 0;
+        state.autoScroll.exactTop = 0;
       }
       updateReaderProgressUI();
     });
@@ -1562,16 +1569,7 @@ Quy tắc:
     if (!sel) return;
     sel.innerHTML = '';
 
-    const aiGroup = document.createElement('optgroup');
-    aiGroup.label = '🎙️ Giọng AI (10 lượt/ngày Free)';
-    AI_TTS_VOICES.forEach((v) => {
-      const opt = document.createElement('option');
-      opt.value = v.id;
-      opt.textContent = `🎙️ ${v.name} (${v.desc})`;
-      aiGroup.appendChild(opt);
-    });
-    sel.appendChild(aiGroup);
-
+    // 1. Free device voice FIRST so clicking TTS defaults to free voice
     const sysGroup = document.createElement('optgroup');
     sysGroup.label = '📱 Giọng máy (Miễn phí)';
     const allVoices = window.speechSynthesis ? window.speechSynthesis.getVoices() || [] : [];
@@ -1594,14 +1592,23 @@ Quy tắc:
     }
     sel.appendChild(sysGroup);
 
+    // 2. Gemini AI voices SECOND (opt-in)
+    const aiGroup = document.createElement('optgroup');
+    aiGroup.label = '🎙️ Giọng AI (10 lượt/ngày Free)';
+    AI_TTS_VOICES.forEach((v) => {
+      const opt = document.createElement('option');
+      opt.value = v.id;
+      opt.textContent = `🎙️ ${v.name} (${v.desc})`;
+      aiGroup.appendChild(opt);
+    });
+    sel.appendChild(aiGroup);
+
     const saved = settings.ttsVoiceURI || '';
     const hasOption = Array.from(sel.options).some((o) => o.value === saved);
     if (hasOption) {
       sel.value = saved;
-    } else if (settings.apiKey) {
-      sel.value = 'ai:Charon';
     } else {
-      sel.value = sysGroup.querySelector('option')?.value || 'ai:Charon';
+      sel.value = sysGroup.querySelector('option')?.value || 'sys:default';
     }
   }
 
@@ -2108,9 +2115,9 @@ Quy tắc:
     if (nextIdx >= 0 && nextIdx < novel.chapters.length) {
       if (!opts.keepAutoScroll) stopAutoScroll();
       if (!opts.keepTTS) stopTTS();
-      openReader(novel.id, novel.chapters[nextIdx].id);
+      openReader(novel.id, novel.chapters[nextIdx].id, { startFromTop: delta > 0 });
       if (opts.keepAutoScroll) {
-        requestAnimationFrame(() => startAutoScroll());
+        setTimeout(() => startAutoScroll(), 60);
       } else if (opts.keepTTS) {
         setTimeout(() => startTTS(true), 400);
       }
