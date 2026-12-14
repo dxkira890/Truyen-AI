@@ -38,7 +38,8 @@
     ttsRate: 1.1,
     ttsVoiceURI: '',
     lastNovelId: null,
-    lastChapterId: null
+    lastChapterId: null,
+    lastProgressAt: 0
   };
 
   const AI_TTS_VOICES = [
@@ -401,6 +402,13 @@
   // =========================================================================
   // 2C. GITHUB GIST 2-WAY PROGRESS & GLOSSARY SYNC
   // =========================================================================
+  let gistPushTimer = null;
+  function scheduleGistPush(delayMs = 12000) {
+    if (!(settings.gistId || '').trim() || !(settings.gistToken || '').trim()) return;
+    clearTimeout(gistPushTimer);
+    gistPushTimer = setTimeout(() => syncGistPush(true), delayMs);
+  }
+
   async function syncGistPush(silent = true) {
     const gistId = (settings.gistId || '').trim();
     const token = (settings.gistToken || '').trim();
@@ -408,8 +416,9 @@
       if (!silent) showToast('Vui lòng nhập đủ Gist ID và GitHub Token');
       return;
     }
+    clearTimeout(gistPushTimer);
     const payloadData = {
-      updatedAt: Date.now(),
+      updatedAt: settings.lastProgressAt || Date.now(),
       lastNovelId: settings.lastNovelId,
       lastChapterId: settings.lastChapterId,
       novels: state.novels.map((n) => ({
@@ -426,6 +435,7 @@
     try {
       const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
         method: 'PATCH',
+        keepalive: true,
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: 'application/vnd.github+json',
@@ -467,15 +477,21 @@
         return;
       }
       const remote = JSON.parse(rawContent);
-      if (remote.lastNovelId && remote.lastChapterId) {
+      const remoteUpdated = Number(remote.updatedAt || 0);
+      // On silent auto-pull, only overwrite current reading target if remote is newer than local activity
+      const isRemoteNewer = !silent || remoteUpdated > (settings.lastProgressAt || 0);
+      if (isRemoteNewer && remote.lastNovelId && remote.lastChapterId) {
         settings.lastNovelId = remote.lastNovelId;
         settings.lastChapterId = remote.lastChapterId;
+        if (remoteUpdated > (settings.lastProgressAt || 0)) {
+          settings.lastProgressAt = remoteUpdated;
+        }
         saveSettings();
       }
       for (const rn of remote.novels || []) {
         const ln = getNovel(rn.id);
         if (!ln) continue;
-        if (rn.lastChapterId) ln.lastChapterId = rn.lastChapterId;
+        if (isRemoteNewer && rn.lastChapterId) ln.lastChapterId = rn.lastChapterId;
         if (Array.isArray(rn.glossary)) {
           ln.glossary = ln.glossary || [];
           const keys = new Set(ln.glossary.map((g) => `${g.src}=>${g.dst}`));
@@ -487,17 +503,23 @@
             }
           }
         }
-        const prog = rn.progress || {};
-        for (const c of ln.chapters || []) {
-          if (typeof prog[c.id] === 'number') {
-            c.scrollPercent = prog[c.id];
-            saveProgressSync(ln.id, c.id, prog[c.id]);
+        if (isRemoteNewer) {
+          const prog = rn.progress || {};
+          for (const c of ln.chapters || []) {
+            if (typeof prog[c.id] === 'number') {
+              c.scrollPercent = prog[c.id];
+              saveProgressSync(ln.id, c.id, prog[c.id]);
+            }
           }
         }
         await dbSaveNovel(ln);
       }
       state.novels = await dbGetAllNovels();
       renderLibrary();
+      if (state.currentNovelId && $('view-novel').classList.contains('active')) {
+        const cur = getNovel(state.currentNovelId);
+        if (cur) renderChaptersTab(cur);
+      }
       if (!silent) showToast('⬇️ Đã đồng bộ tiến độ từ Gist!');
     } catch (err) {
       if (!silent) showToast(`Lỗi tải Gist: ${err.message}`, 3500);
@@ -1251,8 +1273,10 @@ Quy tắc:
     novel.lastChapterId = chapterId;
     settings.lastNovelId = novelId;
     settings.lastChapterId = chapterId;
+    settings.lastProgressAt = Date.now();
     saveSettings();
     dbSaveNovel(novel);
+    scheduleGistPush(3000);
 
     renderReaderContent(novel, chap);
     switchView('view-reader');
@@ -1346,10 +1370,13 @@ Quy tắc:
     const maxScroll = scroller.scrollHeight - scroller.clientHeight;
     const pct = maxScroll > 0 ? Math.min(1, Math.max(0, scroller.scrollTop / maxScroll)) : 0;
     chap.scrollPercent = pct;
+    settings.lastProgressAt = Date.now();
     // Always mirror synchronously to localStorage so sudden mobile app exit never loses place
     saveProgressSync(novel.id, chap.id, pct);
     if (persistDB) {
+      saveSettings();
       dbSaveNovel(novel);
+      scheduleGistPush(8000);
     }
   }
 
@@ -2838,17 +2865,21 @@ Quy tắc:
       bg.addEventListener('click', () => bg.closest('.modal').classList.add('hidden'));
     });
 
-    // Save reading position when leaving app / switching tabs on phone (Coc Coc)
+    // Save reading position when leaving app / switching tabs, and auto-pull when returning
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         saveCurrentScrollPosition(true);
-        syncGistPush(true);
+        if ((settings.lastProgressAt || 0) > 0) syncGistPush(true);
         releaseWakeLock();
-      } else if (state.autoScroll.active) {
-        requestWakeLock();
+      } else {
+        if (location.protocol.startsWith('http')) syncGistPull(true);
+        if (state.autoScroll.active) requestWakeLock();
       }
     });
-    window.addEventListener('pagehide', () => saveCurrentScrollPosition(true));
+    window.addEventListener('pagehide', () => {
+      saveCurrentScrollPosition(true);
+      if ((settings.lastProgressAt || 0) > 0) syncGistPush(true);
+    });
   }
 
   async function runBatchTranslate(novel, chaptersToTranslate) {
