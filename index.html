@@ -40,10 +40,13 @@
         <button class="btn btn-primary btn-sm" id="btn-resume-now">Đọc ngay</button>
       </div>
 
-      <!-- API Key warning if missing -->
+      <!-- API Key warning if missing (dismissible) -->
       <div id="api-warning" class="alert-banner hidden">
-        <span>Bạn chưa nhập <b>Gemini API Key</b>. Thêm key để bật tính năng biên dịch AI.</span>
-        <button class="btn btn-sm btn-outline" id="btn-goto-api">Nhập Key</button>
+        <span>Chưa nhập <b>Gemini API Key</b> (truyện dịch sẵn vẫn đọc bình thường; chỉ cần Key khi dịch mới).</span>
+        <div class="btn-row" style="flex-shrink:0;">
+          <button class="btn btn-sm btn-outline" id="btn-goto-api">Nhập Key</button>
+          <button class="icon-btn" id="btn-dismiss-api-warn" title="Ẩn thông báo" aria-label="Ẩn">✕</button>
+        </div>
       </div>
 
       <div class="section-bar">
@@ -198,6 +201,11 @@
         </div>
       </div>
     </article>
+
+    <!-- Thin always-visible reading progress line (2px) -->
+    <div id="reader-mini-progress" class="reader-mini-progress">
+      <div id="reader-mini-progress-fill" class="reader-mini-progress-fill"></div>
+    </div>
 
     <!-- Auto-scroll / TTS Floating Pill (when bars are hidden) -->
     <button id="autoscroll-pill" class="autoscroll-pill hidden" title="Bấm để tạm dừng / tiếp tục">
