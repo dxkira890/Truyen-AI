@@ -35,6 +35,7 @@
     autoScrollSpeed: 25,
     autoNext: true,
     preTranslateNext: true,
+    dismissApiWarning: false,
     ttsRate: 1.1,
     ttsVoiceURI: '',
     lastNovelId: null,
@@ -123,17 +124,56 @@
     }
   }
 
+  // Minimal silent video stream fallback (NoSleep) for browsers/HTTP/MIUI where Screen Wake Lock API fails or is blocked
+  let noSleepVideo = null;
+
+  function ensureNoSleepVideo() {
+    if (noSleepVideo) return noSleepVideo;
+    const c = document.createElement('canvas');
+    c.width = 16;
+    c.height = 16;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, 16, 16);
+    }
+    const v = document.createElement('video');
+    v.setAttribute('playsinline', '');
+    v.setAttribute('muted', '');
+    v.muted = true;
+    v.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0.001;pointer-events:none;bottom:0;right:0;z-index:-1;';
+    if (c.captureStream) {
+      v.srcObject = c.captureStream(1);
+    }
+    document.body.appendChild(v);
+    noSleepVideo = v;
+    return v;
+  }
+
   async function requestWakeLock() {
-    if (!('wakeLock' in navigator)) return;
-    try {
-      if (!state.autoScroll.wakeLock) {
-        state.autoScroll.wakeLock = await navigator.wakeLock.request('screen');
-        state.autoScroll.wakeLock.addEventListener('release', () => {
-          state.autoScroll.wakeLock = null;
-        });
+    let locked = false;
+    if ('wakeLock' in navigator) {
+      try {
+        if (!state.autoScroll.wakeLock) {
+          state.autoScroll.wakeLock = await navigator.wakeLock.request('screen');
+          state.autoScroll.wakeLock.addEventListener('release', () => {
+            state.autoScroll.wakeLock = null;
+            if ((state.autoScroll.active || state.tts.active) && document.visibilityState === 'visible') {
+              setTimeout(() => requestWakeLock(), 300);
+            }
+          });
+        }
+        locked = Boolean(state.autoScroll.wakeLock);
+      } catch {
+        locked = false;
       }
-    } catch {
-      // Wake Lock may be unavailable in low-battery mode or unsupported browsers
+    }
+    // Always engage silent video fallback if WakeLock API is unsupported/blocked (e.g. HTTP LAN, Cốc Cốc, Battery Saver)
+    if (!locked) {
+      try {
+        const v = ensureNoSleepVideo();
+        if (v.paused) await v.play();
+      } catch {}
     }
   }
 
@@ -141,6 +181,9 @@
     if (state.autoScroll.wakeLock) {
       state.autoScroll.wakeLock.release().catch(() => {});
       state.autoScroll.wakeLock = null;
+    }
+    if (noSleepVideo && !noSleepVideo.paused) {
+      try { noSleepVideo.pause(); } catch {}
     }
   }
 
@@ -249,8 +292,14 @@
   }
 
   function extractChapterNumber(chap) {
-    const m = String(chap.title || '').match(/(?:chương|chapter|hồi|tiết|ch\.?)\s*(\d+(?:\.\d+)?)/i);
-    if (m) return parseFloat(m[1]);
+    const title = String(chap.title || '');
+    const volMatch = title.match(/(?:tập|vol\.?|quyển)\s*(\d+)/i);
+    const chapMatch = title.match(/(?:chương|chapter|hồi|tiết|ch\.?)\s*(\d+(?:\.\d+)?)/i);
+    if (volMatch && chapMatch) {
+      return parseInt(volMatch[1], 10) * 10000 + parseFloat(chapMatch[1]);
+    }
+    if (chapMatch) return parseFloat(chapMatch[1]);
+    if (volMatch) return parseInt(volMatch[1], 10) * 10000;
     const idMatch = String(chap.id || '').match(/(\d+)/);
     if (idMatch) return parseFloat(idMatch[1]);
     return Number.MAX_SAFE_INTEGER;
@@ -519,6 +568,13 @@
       if (state.currentNovelId && $('view-novel').classList.contains('active')) {
         const cur = getNovel(state.currentNovelId);
         if (cur) renderChaptersTab(cur);
+      }
+      // If user is inside Reader on an older chapter and another phone is ahead, jump or notify
+      if (isRemoteNewer && $('view-reader').classList.contains('active') && remote.lastNovelId === state.currentNovelId) {
+        if (remote.lastChapterId && remote.lastChapterId !== state.currentChapterId) {
+          openReader(remote.lastNovelId, remote.lastChapterId);
+          showToast('☁️ Đã đồng bộ tới chương mới nhất từ máy kia!', 2800);
+        }
       }
       if (!silent) showToast('⬇️ Đã đồng bộ tiến độ từ Gist!');
     } catch (err) {
@@ -1096,7 +1152,7 @@ Quy tắc:
   // 6. RENDER: LIBRARY VIEW
   // =========================================================================
   function renderLibrary() {
-    $('api-warning').classList.toggle('hidden', Boolean(settings.apiKey));
+    $('api-warning').classList.toggle('hidden', Boolean(settings.apiKey) || Boolean(settings.dismissApiWarning));
     $('novel-count').textContent = state.novels.length;
 
     // Resume banner
@@ -1123,9 +1179,12 @@ Quy tắc:
     $('empty-library').classList.add('hidden');
 
     for (const novel of state.novels) {
-      const total = novel.chapters?.length || 0;
-      const translatedCount = (novel.chapters || []).filter((c) => Boolean(c.translated)).length;
-      const readingChap = getChapter(novel, novel.lastChapterId);
+      const chapters = novel.chapters || [];
+      const total = chapters.length;
+      const translatedCount = chapters.filter((c) => Boolean(c.translated)).length;
+      const readingIdx = novel.lastChapterId ? chapters.findIndex((c) => c.id === novel.lastChapterId) : -1;
+      const readingChap = readingIdx >= 0 ? chapters[readingIdx] : null;
+      const overallPct = total > 0 && readingIdx >= 0 ? Math.round(((readingIdx + 1) / total) * 100) : 0;
 
       const card = document.createElement('div');
       card.className = 'novel-card';
@@ -1134,8 +1193,9 @@ Quy tắc:
           <div class="novel-card-title truncate">${escapeHtml(novel.title)}</div>
           <div class="novel-card-meta">
             ${total} chương • Đã dịch ${translatedCount}/${total}
-            ${readingChap ? ` • Đang đọc: <b>${escapeHtml(readingChap.title)}</b>` : ''}
+            ${readingChap ? ` • Đang đọc: <b>${escapeHtml(readingChap.title)}</b> (${overallPct}%)` : ''}
           </div>
+          ${overallPct > 0 ? `<div class="novel-progress-track"><div class="novel-progress-fill" style="width:${overallPct}%"></div></div>` : ''}
         </div>
         <span class="muted">›</span>
       `;
@@ -1386,6 +1446,8 @@ Quy tắc:
     const pct = maxScroll > 0 ? Math.round((scroller.scrollTop / maxScroll) * 100) : 0;
     $('reader-percent').textContent = `${pct}%`;
     $('reader-progress-slider').value = pct;
+    const miniFill = $('reader-mini-progress-fill');
+    if (miniFill) miniFill.style.width = `${pct}%`;
   }
 
   // Map 1%..100% smoothly to px/sec (fine control at slow reading speeds, fast at high %)
@@ -1406,6 +1468,13 @@ Quy tắc:
     $('btn-toggle-autoscroll').textContent = '⏸ Tạm dừng';
     updateAutoScrollPill();
     requestWakeLock();
+    // Auto-hide toolbars after 1.5s so reader gets full-screen immediately
+    clearTimeout(state.autoScroll.hideBarsTimer);
+    state.autoScroll.hideBarsTimer = setTimeout(() => {
+      if (state.autoScroll.active && state.barsVisible) {
+        setBarsVisible(false);
+      }
+    }, 1500);
 
     const step = (now) => {
       if (!state.autoScroll.active) return;
@@ -1456,6 +1525,7 @@ Quy tắc:
     state.autoScroll.touching = false;
     clearTimeout(state.autoScroll.resumeTimer);
     clearTimeout(state.autoScroll.autoNextTimer);
+    clearTimeout(state.autoScroll.hideBarsTimer);
     cancelAnimationFrame(state.autoScroll.rafId);
     if (!state.tts.active) releaseWakeLock();
     $('btn-toggle-autoscroll').textContent = '▶ Cuộn';
@@ -2187,6 +2257,11 @@ Quy tắc:
 
     $('btn-open-settings').addEventListener('click', openSettingsModal);
     $('btn-goto-api').addEventListener('click', openSettingsModal);
+    $('btn-dismiss-api-warn').addEventListener('click', () => {
+      settings.dismissApiWarning = true;
+      saveSettings();
+      $('api-warning').classList.add('hidden');
+    });
 
     $('setting-model').addEventListener('change', (e) => {
       $('setting-custom-model').classList.toggle('hidden', e.target.value !== 'custom');
@@ -2815,22 +2890,35 @@ Quy tắc:
       });
     });
 
-    $('range-font-size').addEventListener('input', (e) => {
-      settings.fontSize = Number(e.target.value);
+    const applyAppearancePreservingScroll = () => {
+      const scroller = $('reader-scroll-area');
+      const oldMax = scroller.scrollHeight - scroller.clientHeight;
+      const pct = oldMax > 0 ? scroller.scrollTop / oldMax : 0;
       saveSettings();
       applyAppearance();
+      requestAnimationFrame(() => {
+        const newMax = scroller.scrollHeight - scroller.clientHeight;
+        if (newMax > 0 && pct > 0) {
+          const t = Math.round(pct * newMax);
+          scroller.scrollTop = t;
+          state.autoScroll.exactTop = t;
+        }
+      });
+    };
+
+    $('range-font-size').addEventListener('input', (e) => {
+      settings.fontSize = Number(e.target.value);
+      applyAppearancePreservingScroll();
     });
 
     $('range-line-height').addEventListener('input', (e) => {
       settings.lineHeight = Number(e.target.value);
-      saveSettings();
-      applyAppearance();
+      applyAppearancePreservingScroll();
     });
 
     $('range-para-gap').addEventListener('input', (e) => {
       settings.paraGap = Number(e.target.value);
-      saveSettings();
-      applyAppearance();
+      applyAppearancePreservingScroll();
     });
 
     $('range-brightness').addEventListener('input', (e) => {
@@ -2841,20 +2929,17 @@ Quy tắc:
 
     $('select-font-family').addEventListener('change', (e) => {
       settings.fontFamily = e.target.value;
-      saveSettings();
-      applyAppearance();
+      applyAppearancePreservingScroll();
     });
 
     $('select-reader-padding').addEventListener('change', (e) => {
       settings.readerPadding = e.target.value;
-      saveSettings();
-      applyAppearance();
+      applyAppearancePreservingScroll();
     });
 
     $('chk-text-indent').addEventListener('change', (e) => {
       settings.textIndent = e.target.checked;
-      saveSettings();
-      applyAppearance();
+      applyAppearancePreservingScroll();
     });
 
     // Modal close buttons & backdrops
@@ -2873,7 +2958,7 @@ Quy tắc:
         releaseWakeLock();
       } else {
         if (location.protocol.startsWith('http')) syncGistPull(true);
-        if (state.autoScroll.active) requestWakeLock();
+        if (state.autoScroll.active || state.tts.active) requestWakeLock();
       }
     });
     window.addEventListener('pagehide', () => {
