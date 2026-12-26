@@ -429,3 +429,39 @@ textarea { resize: vertical; }
   padding: 0.6rem 1rem; border-radius: 10px; box-shadow: var(--shadow);
   font-size: 0.88rem; font-weight: 600; max-width: 90vw; text-align: center;
 }
+
+/* V2.1 — bìa và hồ sơ nhân vật */
+#book-art,.cast-card,#cast-editor {
+  color:var(--text);background:var(--bg-elevated);border:1px solid var(--border);
+  border-radius:18px;overflow:hidden;overflow-wrap:anywhere;
+}
+#book-art,.cast-tools,.cast-card summary,.cast-check {
+  display:flex;align-items:center;gap:.75rem;
+}
+#book-art {
+  width:100%;text-align:left;margin:0 0 1rem;padding:.85rem;cursor:pointer;
+  background:linear-gradient(110deg,var(--bg-card),var(--bg-elevated));
+}
+#book-art img {width:68px;height:98px;object-fit:cover;border-radius:5px 10px 10px 5px;box-shadow:var(--shadow)}
+#book-art strong {font-size:1.12rem;line-height:1.4}
+#book-art small,.cast-card small {display:block;color:var(--text-muted);margin-top:.3rem}
+.cast-tools {margin:.6rem 0;flex-wrap:wrap}
+#cast-search {flex:1;min-width:9rem;padding:.75rem;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);color:var(--text);font-size:1rem}
+#cast-list {display:grid;gap:.75rem;margin-top:1rem;padding-bottom:6rem}
+.cast-card summary {cursor:pointer;padding:.9rem;list-style:none}
+.cast-card summary::-webkit-details-marker {display:none}
+.cast-card summary::after {content:'＋';margin-left:auto;color:var(--accent)}
+.cast-card[open] summary::after {content:'−'}
+.portrait {flex:none;width:62px;height:62px;object-fit:cover;border-radius:50%;background:var(--bg-card);
+  display:grid;place-items:center;color:var(--accent);font-size:1.5rem;font-weight:700;border:1px solid var(--border)}
+.cast-bio {padding:0 1rem 1rem}
+.cast-bio dl {margin:0 0 1rem}
+.cast-bio dt {font-size:.8rem;color:var(--text-muted);padding-top:.6rem}
+.cast-bio dd {margin:.15rem 0;white-space:pre-line}
+#cast-editor {width:min(95vw,510px);max-height:90vh;max-height:90dvh;overflow-y:auto;padding:0;margin:auto}
+#cast-editor::backdrop {background:#090f1aaa}
+#cast-editor .modal-footer {position:sticky;bottom:0;background:var(--bg-elevated)}
+#cast-editor label.form-group {display:block;margin:.85rem 0}
+#cast-fields input,#cast-fields textarea,#cast-fields select {margin-top:.35rem;font-size:1rem;width:100%}
+.cast-check input {width:18px;height:18px;flex:none}
+#cast-error {color:var(--danger)}

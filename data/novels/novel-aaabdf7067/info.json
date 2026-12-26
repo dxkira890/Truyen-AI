@@ -2,7 +2,7 @@
   "id": "novel-aaabdf7067",
   "title": "Thợ Săn Tự Sát Cấp SSS",
   "genre": "sat-nghia",
-  "cover": "",
+  "cover": "data/portraits/35c71703bf7991dcec464b5a6aa17266391ac63ec5ab9ecf9ef7d5b646cda6d2.webp",
   "category": "reading",
   "glossary": [
     {
@@ -99,6 +99,16 @@
     }
   ],
   "illustrations": [],
-  "characters": [],
-  "updatedAt": 1796554093986
+  "characters": [
+    {
+      "id": "kim-gong-ja",
+      "name": "Kim Gong-ja",
+      "alias": "Tử Vương",
+      "role": "Chính",
+      "gender": "Nam",
+      "avatar": "data/portraits/0a5bfa1defb997264fb8a51e848a4d8da6db4cde2c47d40733836c31cbf6722c.webp",
+      "spoiler": true
+    }
+  ],
+  "updatedAt": 1798295437958
 }

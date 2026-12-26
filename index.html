@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#12151c" id="meta-theme-color" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Truyện AI v2 - Kệ Sách & Nghe Truyện Điềm Đạm</title>
+  <title>Truyện AI v2.1 - Kệ Sách & Nghe Truyện Điềm Đạm</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="./styles.css" />
@@ -94,6 +94,7 @@
 
     <nav class="tabs scrollable-tabs" role="tablist">
       <button class="tab active" data-tab="chapters">Mục lục (<span id="chapter-count">0</span>)</button>
+      <button class="tab" data-tab="cast">Nhân vật (<span id="cast-count">0</span>)</button>
       <button class="tab" data-tab="bookmarks">Đánh dấu (<span id="bookmark-count">0</span>)</button>
       <button class="tab" data-tab="search">Tìm kiếm</button>
       <button class="tab" data-tab="import">+ Chương</button>
@@ -103,6 +104,7 @@
     <main class="container">
       <!-- TAB: CHAPTERS -->
       <div id="tab-chapters" class="tab-panel active">
+        <button id="book-art" class="hidden" title="Sửa bìa và thông tin truyện"></button>
         <div class="batch-bar">
           <button class="btn btn-primary btn-sm" id="btn-batch-translate">✨ Dịch chương chưa dịch</button>
           <button class="btn btn-outline btn-sm hidden" id="btn-novel-continue">▶ Đọc tiếp</button>
@@ -120,6 +122,14 @@
         </div>
       </div>
 
+      <div id="tab-cast" class="tab-panel">
+        <div class="cast-tools">
+          <input type="search" id="cast-search" placeholder="Tên hoặc biệt danh" aria-label="Tìm nhân vật">
+          <button id="cast-add" class="btn btn-primary">+ Thêm</button>
+        </div>
+        <p class="muted small">Chạm vào tên để xem hồ sơ. Thông tin tiết lộ cốt truyện được ẩn riêng.</p>
+        <div id="cast-list"></div>
+      </div>
       <!-- TAB: BOOKMARKS & NOTES -->
       <div id="tab-bookmarks" class="tab-panel">
         <div id="bookmark-list" class="chapter-list"></div>
@@ -359,6 +369,26 @@
   </div>
 
   <!-- MODAL: NEW / EDIT NOVEL + COVER + CATEGORY -->
+  <dialog id="cast-editor" aria-labelledby="cast-heading">
+    <form id="cast-form">
+      <div class="modal-header"><h3 id="cast-heading">Thêm nhân vật</h3><button type="button" class="icon-btn" id="cast-close" aria-label="Đóng">✕</button></div>
+      <div class="modal-body">
+        <div class="cast-tools">
+          <img id="cast-photo" class="portrait hidden" alt="Ảnh đại diện">
+          <label class="btn btn-outline btn-sm file-btn">Chọn ảnh<input type="file" hidden id="cast-file" accept="image/jpeg,image/png,image/webp"></label>
+          <button type="button" class="btn btn-outline btn-sm" id="cast-clear">Xóa ảnh</button>
+        </div>
+        <div id="cast-fields"></div>
+        <label class="cast-check"><input type="checkbox" id="cast-secret" checked>Ẩn chi tiết dễ tiết lộ cốt truyện</label>
+        <p class="muted small">Khi bật, chỉ tên và ảnh hiện ngay. Mở từng hồ sơ để xem phần còn lại.</p>
+        <p id="cast-error" role="alert"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger" id="cast-delete">Xóa hồ sơ</button>
+        <button type="submit" class="btn btn-primary" id="cast-save">Lưu hồ sơ</button>
+      </div>
+    </form>
+  </dialog>
   <div id="modal-novel" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop"></div>
     <div class="modal-content">
@@ -394,7 +424,7 @@
           <div class="btn-row">
             <label class="btn btn-outline btn-sm file-btn">
               🖼️ Chọn ảnh bìa
-              <input type="file" id="novel-cover-input" accept="image/*" hidden />
+              <input type="file" id="novel-cover-input" accept="image/jpeg,image/png,image/webp" hidden />
             </label>
             <button class="btn btn-outline btn-sm" id="btn-clear-cover">Xóa ảnh</button>
           </div>

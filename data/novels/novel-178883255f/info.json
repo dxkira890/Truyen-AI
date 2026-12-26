@@ -2,7 +2,7 @@
   "id": "novel-178883255f",
   "title": "Con Đường Đế Vương (LMS)",
   "genre": "sat-nghia",
-  "cover": "",
+  "cover": "data/portraits/a600df581613f9677a8de7b42495a4ed928b8172860b0640f92441de5b58faf3.webp",
   "category": "reading",
   "glossary": [
     {
@@ -31,6 +31,16 @@
     }
   ],
   "illustrations": [],
-  "characters": [],
-  "updatedAt": 1797099885214
+  "characters": [
+    {
+      "id": "weed-lee-hyun",
+      "name": "Weed",
+      "alias": "Lee Hyun",
+      "role": "Chính",
+      "gender": "Nam",
+      "avatar": "data/portraits/687fbc7eab517356502a417b061c3ee028621741aa35ccf4e96bc2293af21b30.webp",
+      "spoiler": true
+    }
+  ],
+  "updatedAt": 1798295437958
 }

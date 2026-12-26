@@ -1,3 +1,7 @@
+# Truyện AI V2.1 · Bản thử
+
+Đọc 00_DOC_TRUOC_V2_1.md trong gói phát triển để xem hướng dẫn ảnh bìa và hồ sơ nhân vật. Tài liệu bên dưới mô tả phiên bản nền. Giọng cục bộ hiện dùng Điềm Đạm Medium.
+
 # Truyện AI v2 (Web / PWA)
 
 Bản nâng cấp **Đợt 1** tối ưu cho điện thoại **Redmi Note 11S 4G** (Chrome / Cốc Cốc Android) và máy tính, giữ nguyên bản gốc `E:\TruyenAI` để đối chiếu.
@@ -21,7 +25,7 @@ Bản nâng cấp **Đợt 1** tối ưu cho điện thoại **Redmi Note 11S 4G
    - **Thùng rác** khôi phục truyện hoặc chương xóa nhầm.
 
 4. **Giọng đọc Điềm Đạm · Nam ấm & Giảm nóng máy**
-   - Giữ duy nhất 1 giọng cục bộ miễn phí: **Điềm Đạm · Nam ấm** (`vi_VN-25hours_single-low.onnx`, kiểm tra SHA-256 trước khi dùng, tự dọn cache giọng cũ `vais1000` / `tram-vang`).
+   - Giữ duy nhất 1 giọng cục bộ miễn phí: **Điềm Đạm · Nam ấm** (`vi_VN-diemdam-medium.onnx`, kiểm tra SHA-256 trước khi dùng, tự dọn cache giọng cũ `vais1000` / `tram-vang`).
    - Giọng API Gemini (`Charon`, `Rasalgethi`) là tùy chọn phụ với **hạn mức ngày mặc định = 0** (chỉ phát lại clip đã lưu nếu chưa nâng hạn mức) và dừng ngay khi gặp HTTP 429/403.
    - **Tắt tạo trước chương sau mặc định** (`preGenerateNext: false`), chạy tối đa 1 worker, nút **Dừng tạo** hủy worker và giải phóng RAM thật sự, tự dọn cache âm thanh khi vượt **240 MB** hoặc quá **30 ngày**.
    - **Mini-player** giữ vị trí nghe khi chuyển sang Mục lục hoặc Kệ sách, có Chương trước/sau, Phát/Tạm dừng, tua `±15s`, tốc độ `0.7×–1.8×`, hẹn giờ tắt và nút tải tệp `.wav`.

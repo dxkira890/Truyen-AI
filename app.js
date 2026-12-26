@@ -444,18 +444,21 @@
             id: cNovel.id,
             title: infoData?.title || cNovel.title,
             genre: infoData?.genre || cNovel.genre || 'sat-nghia',
-            cover: infoData?.cover || cNovel.cover || '',
+            cover: infoData?.cover || cNovel.cover || '', catalogCover: true,
             category: infoData?.category || cNovel.category || 'reading',
             glossary: infoData?.glossary || [],
             illustrations: infoData?.illustrations || [],
-            characters: infoData?.characters || [],
+            characters: Array.isArray(infoData?.characters) ? infoData.characters.filter(c=>c?.name).map(c=>({...c,fromCatalog:true,localEdited:false})) : [],
             chapters: [],
             lastChapterId: null,
-            remoteUpdatedAt: cNovel.updatedAt || 0,
+            remoteUpdatedAt: infoData ? cNovel.updatedAt || 0 : 0,
             updatedAt: Date.now()
           };
         } else if (infoData) {
-          if (infoData.cover && infoData.cover !== localNovel.cover && !localNovel.localCoverEdited) {
+          if (mergeProfiles(localNovel,infoData.characters,'catalog')) novelChanged = true;
+          if (typeof infoData.cover === 'string' && (infoData.cover || localNovel.catalogCover) &&
+              infoData.cover !== localNovel.cover && !localNovel.localCoverEdited) {
+            localNovel.catalogCover = true;
             localNovel.cover = infoData.cover;
             novelChanged = true;
           }
@@ -590,7 +593,7 @@
       renderLibrary();
       if (state.currentNovelId && $('view-novel').classList.contains('active')) {
         const cur = getNovel(state.currentNovelId);
-        if (cur) renderChaptersTab(cur);
+        if (cur) { renderChaptersTab(cur); drawCover(cur); drawCast(cur); }
       }
 
       if (totalFailedChaps > 0) {
@@ -1345,7 +1348,9 @@
       if (cBytes?.length) {
         const ext = coverPath.split('.').pop().toLowerCase();
         const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-        coverDataUrl = await blobToDataUrl(new Blob([cBytes], { type: mime }));
+        const coverFile = new Blob([cBytes], {type:mime});
+        try { coverDataUrl = await compressPhoto(coverFile,1080); }
+        catch { coverDataUrl = await blobToDataUrl(coverFile); }
       }
     }
 
@@ -2031,8 +2036,8 @@
 
       const card = document.createElement('div');
       card.className = 'novel-card';
-      const coverHtml = novel.cover
-        ? `<img class="novel-cover" src="${escapeHtml(novel.cover)}" alt="Bìa" />`
+      const coverHtml = photoSrc(novel.cover)
+        ? `<img class="novel-cover" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(novel.cover)}" alt="Bìa" />`
         : `<div class="novel-cover">${escapeHtml((novel.title || 'T')[0].toUpperCase())}</div>`;
 
       card.innerHTML = `
@@ -2057,6 +2062,9 @@
     const novel = getNovel(novelId);
     if (!novel) return;
     $('novel-detail-title').textContent = novel.title;
+    $('cast-search').value = '';
+    drawCover(novel);
+    drawCast(novel);
     renderChaptersTab(novel);
     renderBookmarksTab(novel);
     renderGlossaryTab(novel);
@@ -2631,7 +2639,169 @@
   // =========================================================================
   // 9. EVENT BINDINGS
   // =========================================================================
+  // V2.1: profiles belong to the novel. Gist only carries reading state.
+  const bioFields = {
+    name: 'Tên nhân vật *', alias: 'Biệt danh', role: 'Vai trò', gender: 'Giới tính',
+    appearance: 'Ngoại hình', identity: 'Thân phận', personality: 'Tính cách', relations: 'Mối quan hệ'
+  };
+  const castRoles = ['Chính','Phụ','Phản diện','Chưa phân loại'];
+  const foldName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').trim();
+  const castKey = c => c?.id || foldName(c?.name);
+  function photoSrc(value) {
+    if (typeof value !== 'string') return '';
+    if (/^data:image\/(png|webp|jpeg|jpg|gif|avif);base64,/i.test(value)) return value;
+    if (/^(\.\/)?data\/portraits\/[a-z0-9_-]+\.webp$/i.test(value)) return value;
+    return /^https:\/\//i.test(value) ? value : '';
+  }
+  function mergeProfiles(n, incoming, source) {
+    if (!Array.isArray(incoming)) return false;
+    const profiles = Array.isArray(n.characters) ? [...n.characters] : [];
+    const hidden = new Set(Array.isArray(n.removedCast) ? n.removedCast : []);
+    let changed = false;
+    for (const c of incoming) {
+      if (typeof c?.name !== 'string' || !c.name.trim() || hidden.has(castKey(c))) continue;
+      const i = profiles.findIndex(x => castKey(x) === castKey(c));
+      const old = profiles[i];
+      if (old && (!old.fromCatalog || old.localEdited || (source === 'backup' && !c.localEdited))) continue;
+      const entry = source === 'backup' ? {...c} : {...c,fromCatalog:true,localEdited:false};
+      if (i < 0) profiles.push(entry);
+      else profiles[i] = entry;
+      changed = true;
+    }
+    if (changed) n.characters = profiles;
+    return changed;
+  }
+
+  async function compressPhoto(file, maxSide) {
+    if (!file || !['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 12*1024*1024)
+      throw Error('Chọn ảnh JPG, PNG hoặc WebP tối đa 12 MB.');
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    try {
+      img.src = url;
+      await img.decode();
+      const w = img.naturalWidth, h = img.naturalHeight;
+      if (!w || !h || w*h > 32000000) throw Error('Ảnh quá lớn hoặc không đọc được. Hãy chọn ảnh nhỏ hơn.');
+      const scale = Math.min(1, maxSide / Math.max(w,h));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(w*scale));
+      canvas.height = Math.max(1, Math.round(h*scale));
+      canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+      const result = canvas.toDataURL('image/webp',0.82);
+      if (!result.startsWith('data:image/webp')) throw Error('Trình duyệt chưa hỗ trợ nén WebP.');
+      return result;
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  function drawCover(novel) {
+    const b = $('book-art'), src = photoSrc(novel.cover);
+    b.classList.toggle('hidden', !src);
+    b.innerHTML = src ? `<img loading="lazy" referrerpolicy="no-referrer" alt="Bìa" src="${escapeHtml(src)}">
+      <span><strong>${escapeHtml(novel.title)}</strong><small>${novel.chapters.length} chương · Sửa bìa</small></span>` : '';
+  }
+  function drawCast(n) {
+    const list = $('cast-list'), q = foldName($('cast-search').value);
+    list.replaceChildren();
+    let count = 0;
+    for (const c of Array.isArray(n.characters) ? n.characters : []) {
+      if (typeof c?.name !== 'string' || !c.name.trim()) continue;
+      count++;
+      if (q && ![c.name,c.alias].some(v => foldName(v).includes(q))) continue;
+      const card = document.createElement('details');
+      card.className = 'cast-card';
+      const src = photoSrc(c.avatar), safe = escapeHtml;
+      const image = src ? `<img class="portrait" alt="" loading="lazy" referrerpolicy="no-referrer" src="${safe(src)}">`
+        : `<span class="portrait">${safe(Array.from(String(c.name))[0].toUpperCase())}</span>`;
+      const teaser = c.spoiler !== false ? 'Có thể tiết lộ cốt truyện · Nhấn để xem' : c.role || 'Xem hồ sơ';
+      const rows = Object.entries(bioFields).slice(1).filter(([k])=>c[k])
+        .map(([k,label])=>`<dt>${label}</dt><dd>${safe(c[k])}</dd>`).join('');
+      card.innerHTML = `<summary>${image}<span><strong>${safe(c.name)}</strong><small>${safe(teaser)}</small></span></summary>
+        <div class="cast-bio"><dl>${rows}</dl><button class="btn btn-outline btn-sm">Sửa hồ sơ</button></div>`;
+      card.querySelector('button').onclick = () => editCast(n,c);
+      list.append(card);
+    }
+    $('cast-count').textContent = count;
+    if (!list.childElementCount) list.textContent = count ? 'Không tìm thấy nhân vật.' : 'Chưa có nhân vật. Bấm + Thêm để tạo hồ sơ đầu tiên.';
+  }
+  let castDraft, coverTicket = 0;
+  function editCast(n,c) {
+    castDraft = {novelId:n.id,key:castKey(c), avatar:photoSrc(c?.avatar)};
+    $('cast-error').textContent = '';
+    $('cast-heading').textContent = c ? 'Sửa nhân vật' : 'Thêm nhân vật';
+    $('cast-delete').classList.toggle('hidden',!c);
+    $('cast-secret').checked = c?.spoiler !== false;
+    $('cast-fields').innerHTML = Object.entries(bioFields).map(([k,label])=>{
+      const attrs = `id="bio-${k}"`;
+      const field = k==='role' ? `<select ${attrs}>${castRoles.map(x=>`<option>${x}</option>`).join('')}</select>`
+        : ['name','alias','gender'].includes(k) ? `<input type="text" ${attrs} maxlength="120" ${k==='name'?'required':''}>`
+        : `<textarea ${attrs} rows="2" maxlength="2000"></textarea>`;
+      return `<label class="form-group">${label}${field}</label>`;
+    }).join('');
+    for (const key in bioFields) $('bio-'+key).value = c?.[key] || (key==='role'?'Chưa phân loại':'');
+    const img = $('cast-photo');
+    img.classList.toggle('hidden',!castDraft.avatar);
+    if (castDraft.avatar) img.src = castDraft.avatar;
+    else img.removeAttribute('src');
+    $('cast-editor').showModal();
+    $('cast-editor').scrollTop=0;
+  }
+  async function commitCast(remove) {
+    const d = castDraft, n = getNovel(d?.novelId);
+    if (!n || d.saving || $('cast-save').disabled) return;
+    const fields = Object.fromEntries(Object.keys(bioFields).map(k=>[k,$('bio-'+k).value.trim()]));
+    if (!remove && !fields.name) { $('cast-error').textContent='Hãy nhập tên nhân vật.'; return; }
+    const chars = Array.isArray(n.characters) ? [...n.characters] : [];
+    const i = d.key ? chars.findIndex(x=>castKey(x)===d.key) : -1;
+    if (d.key && i<0) { $('cast-error').textContent='Hồ sơ đã thay đổi. Hãy mở lại.'; return; }
+    const removed = new Set(Array.isArray(n.removedCast) ? n.removedCast : []);
+    if (remove) {
+      if (i<0 || !confirm('Xóa hồ sơ '+chars[i].name+' trên máy này?')) return;
+      removed.add(d.key); chars.splice(i,1);
+    } else {
+      const rec = {...chars[i],...fields,id:chars[i]?.id || d.key || uid(),avatar:d.avatar,
+        spoiler:$('cast-secret').checked,localEdited:true,updatedAt:Date.now()};
+      if (i<0) chars.push(rec); else chars[i]=rec;
+    }
+    d.saving=true;
+    const copy={...n,characters:chars,removedCast:[...removed]};
+    try {
+      await dbSaveNovel(copy);
+      Object.assign(n,copy);
+      if (castDraft===d) { $('cast-editor').close(); $('cast-search').value=''; drawCast(n); }
+    } catch { $('cast-error').textContent='Chưa lưu được. Kiểm tra dung lượng trống trên máy.'; }
+    finally { d.saving=false; }
+  }
+  function bindCast() {
+    $('book-art').onclick=()=>$('btn-novel-settings').click();
+    $('cast-search').oninput=()=>drawCast(getNovel(state.currentNovelId));
+    $('cast-add').onclick=()=>editCast(getNovel(state.currentNovelId));
+    $('cast-close').onclick=()=>$('cast-editor').close();
+    $('cast-editor').onclose=()=>{
+      castDraft=null; $('cast-save').disabled=false;
+      $('cast-photo').removeAttribute('src'); $('cast-fields').replaceChildren();
+    };
+    $('cast-form').onsubmit=e=>{e.preventDefault();commitCast(false);};
+    $('cast-delete').onclick=()=>commitCast(true);
+    $('cast-clear').onclick=()=>{
+      castDraft.ticket=null; castDraft.avatar=''; $('cast-photo').removeAttribute('src');
+      $('cast-photo').classList.add('hidden'); $('cast-save').disabled=false;
+    };
+    $('cast-file').onchange=async e=>{
+      const file=e.target.files[0]; e.target.value='';
+      if (!file) return;
+      const d=castDraft, ticket=d.ticket=uid();
+      $('cast-save').disabled=true; $('cast-error').textContent='';
+      try {
+        const avatar=await compressPhoto(file,480);
+        if (d!==castDraft || ticket!==d.ticket) return;
+        d.avatar=avatar; $('cast-photo').src=avatar; $('cast-photo').classList.remove('hidden');
+      } catch(err) { if(d===castDraft && ticket===d.ticket) $('cast-error').textContent=err.message; }
+      finally { if(d===castDraft && ticket===d.ticket) $('cast-save').disabled=false; }
+    };
+  }
+
   function bindEvents() {
+    bindCast();
     $('btn-cloud-sync').addEventListener('click', () => syncFromCloud(false));
     $('btn-quick-theme').addEventListener('click', () => {
       settings.theme = settings.theme === 'dark' || settings.theme === 'amoled' ? 'light' : 'dark';
@@ -2866,13 +3036,23 @@
             : { ...impNovel, chapters: [] };
 
           if (cur) {
-            if (!base.cover && impNovel.cover) base.cover = impNovel.cover;
+            if (!base.localCoverEdited && ((!base.cover && impNovel.cover) || (impNovel.localCoverEdited && typeof impNovel.cover === 'string'))) {
+              base.cover = impNovel.cover;
+              base.localCoverEdited = true;
+            }
+            const removals = new Set(Array.isArray(base.removedCast) ? base.removedCast : []);
+            for (const key of Array.isArray(impNovel.removedCast) ? impNovel.removedCast : []) {
+              if (!base.characters.some(c => castKey(c) === key && (c.localEdited || !c.fromCatalog))) removals.add(key);
+            }
+            base.removedCast = [...removals];
+            base.characters = base.characters.filter(c => !removals.has(castKey(c)));
+            mergeProfiles(base,impNovel.characters,'backup');
             if (Array.isArray(impNovel.glossary)) {
               const gRes = mergeGlossaryEntries(base.glossary, impNovel.glossary, 0);
               base.glossary = gRes.merged;
               conflictGlossary += gRes.conflicts;
             }
-            for (const field of ['characters', 'illustrations']) {
+            for (const field of ['illustrations']) {
               if (Array.isArray(impNovel[field])) {
                 const seen = new Set(base[field].map((x) => x.id || x.name || x.url).filter(Boolean));
                 for (const item of impNovel[field]) {
@@ -3010,6 +3190,7 @@
 
     // Novel Modal (Add / Edit + Cover)
     $('btn-new-novel').addEventListener('click', () => {
+      coverTicket++; $('btn-save-novel').disabled=false;
       state.editingNovelId = null;
       state.pendingCoverUrl = '';
       $('modal-novel-heading').textContent = 'Thêm truyện mới';
@@ -3023,13 +3204,14 @@
     $('btn-novel-settings').addEventListener('click', () => {
       const n = getNovel(state.currentNovelId);
       if (!n) return;
+      coverTicket++; $('btn-save-novel').disabled=false;
       state.editingNovelId = n.id;
       state.pendingCoverUrl = n.cover || '';
       $('modal-novel-heading').textContent = 'Sửa thông tin & Bìa truyện';
       $('novel-title-input').value = n.title;
       $('novel-category-input').value = n.category || 'reading';
       $('novel-genre-input').value = n.genre || 'tien-hiep';
-      if (n.cover) {
+      if (photoSrc(n.cover)) {
         $('novel-cover-preview').src = n.cover;
         $('novel-cover-preview').classList.remove('hidden');
       } else {
@@ -3041,12 +3223,20 @@
     $('novel-cover-input').addEventListener('change', async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
-      state.pendingCoverUrl = await blobToDataUrl(f);
-      $('novel-cover-preview').src = state.pendingCoverUrl;
-      $('novel-cover-preview').classList.remove('hidden');
+      const ticket = ++coverTicket;
       e.target.value = '';
+      $('btn-save-novel').disabled=true;
+      try {
+        const url = await compressPhoto(f,1080);
+        if (coverTicket !== ticket) return;
+        state.pendingCoverUrl = url;
+        $('novel-cover-preview').src = url;
+        $('novel-cover-preview').classList.remove('hidden');
+      } catch(err) { if(coverTicket === ticket) showToast(err.message); }
+      finally { if(coverTicket === ticket) $('btn-save-novel').disabled=false; }
     });
     $('btn-clear-cover').addEventListener('click', () => {
+      coverTicket++; $('btn-save-novel').disabled=false;
       state.pendingCoverUrl = '';
       $('novel-cover-preview').classList.add('hidden');
     });
@@ -3058,13 +3248,18 @@
       if (state.editingNovelId) {
         const n = getNovel(state.editingNovelId);
         if (n) {
-          n.title = title; n.genre = genre; n.category = category; n.cover = state.pendingCoverUrl;
-          await dbSaveNovel(n);
+          const copy = {...n,title,genre,category,cover:state.pendingCoverUrl};
+          if ((n.cover || '') !== copy.cover) copy.localCoverEdited = true;
+          try { await dbSaveNovel(copy); }
+          catch { showToast('Chưa lưu được bìa. Kiểm tra dung lượng trống.'); return; }
+          Object.assign(n,copy);
+          drawCover(n);
           $('novel-detail-title').textContent = title;
         }
       } else {
-        const n = { id: uid(), title, genre, category, cover: state.pendingCoverUrl, chapters: [], glossary: [], illustrations: [], characters: [], lastChapterId: null, updatedAt: Date.now() };
-        await dbSaveNovel(n);
+        const n = { id: uid(), title, genre, category, cover: state.pendingCoverUrl, localCoverEdited:!!state.pendingCoverUrl, chapters: [], glossary: [], illustrations: [], characters: [], lastChapterId: null, updatedAt: Date.now() };
+        try { await dbSaveNovel(n); }
+        catch { showToast('Chưa lưu được truyện. Kiểm tra dung lượng trống.'); return; }
         state.novels = (await dbGetAll('novels')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         closeModal('modal-novel'); renderLibrary(); openNovelDetail(n.id);
         return;
@@ -3123,7 +3318,7 @@
         let parsed = [];
         if (/\.epub$/i.test(file.name)) {
           const r = await parseEpubFile(file);
-          if (r.cover && !novel.cover) novel.cover = r.cover;
+          if (r.cover && !novel.cover && !novel.localCoverEdited) { novel.cover = r.cover; novel.localCoverEdited=true; drawCover(novel); }
           parsed = r.chapters;
         } else {
           parsed = splitChapters(await file.text(), `Chương ${novel.chapters.length + 1}`);
@@ -3148,6 +3343,7 @@
         document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
         document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
         btn.classList.add('active');
+        if (btn.dataset.tab === 'cast') drawCast(getNovel(state.currentNovelId));
         $(`tab-${btn.dataset.tab}`).classList.add('active');
       });
     });

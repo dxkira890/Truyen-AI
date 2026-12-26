@@ -1,14 +1,14 @@
 {
   "version": 2,
-  "updatedAt": 1797099885214,
+  "updatedAt": 1798295437958,
   "novels": [
     {
       "id": "novel-aaabdf7067",
       "title": "Thợ Săn Tự Sát Cấp SSS",
       "genre": "sat-nghia",
-      "cover": "",
+      "cover": "data/portraits/35c71703bf7991dcec464b5a6aa17266391ac63ec5ab9ecf9ef7d5b646cda6d2.webp",
       "category": "reading",
-      "updatedAt": 1796554093986,
+      "updatedAt": 1798295437958,
       "chapterCount": 228,
       "chapters": [
         {
@@ -2069,9 +2069,9 @@
       "id": "novel-178883255f",
       "title": "Con Đường Đế Vương (LMS)",
       "genre": "sat-nghia",
-      "cover": "",
+      "cover": "data/portraits/a600df581613f9677a8de7b42495a4ed928b8172860b0640f92441de5b58faf3.webp",
       "category": "reading",
-      "updatedAt": 1797099885214,
+      "updatedAt": 1798295437958,
       "chapterCount": 1,
       "chapters": [
         {
