@@ -1,13 +1,12 @@
 (() => {
   'use strict';
 
-  // =========================================================================
-  // 1. CONSTANTS & SETTINGS
-  // =========================================================================
-  const SETTINGS_KEY = 'truyen_ai_settings_v1';
-  const PROGRESS_KEY = 'truyen_ai_progress_v1';
-  const DB_NAME = 'TruyenAIDB';
-  const DB_VERSION = 2;
+  const SETTINGS_KEY = 'truyen_ai_v2_settings';
+  const PROGRESS_KEY = 'truyen_ai_v2_progress';
+  const DB_NAME = 'TruyenAIDB_v2';
+  const DB_VERSION = 1;
+  const MAX_AUDIO_CACHE_BYTES = 240 * 1024 * 1024; // 240 MB
+  const MAX_AUDIO_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
   const GENRE_PROMPTS = {
     'tien-hiep': 'Văn phong Tiên hiệp / Huyền huyễn: dùng từ Hán Việt phù hợp, mượt mà, trang trọng, giữ nguyên tên chiêu thức, cảnh giới, pháp bảo.',
@@ -19,9 +18,8 @@
 
   const DEFAULT_SETTINGS = {
     apiKey: '',
-    model: 'gemini-3.5-flash',
-    customPrompt: '',
-    cloudSyncUrl: './data/library.json',
+    model: 'gemini-3.5-flash-lite',
+    catalogSyncUrl: './data/catalog.json',
     gistId: '',
     gistToken: '',
     theme: 'dark',
@@ -34,69 +32,65 @@
     fontFamily: 'sans',
     autoScrollSpeed: 25,
     autoNext: true,
-    preTranslateNext: true,
+    preTranslateNext: false,
+    preGenerateNext: false,
+    migratedV2Audio: true,
     dismissApiWarning: false,
-    ttsRate: 1.1,
-    ttsVoiceURI: '',
+    ttsVoice: 'system',
+    ttsRate: 1.0,
+    geminiTtsDailyLimit: 0,
+    geminiTtsDate: '',
+    geminiTtsCount: 0,
     lastNovelId: null,
     lastChapterId: null,
+    lastListenNovelId: null,
+    lastListenChapterId: null,
     lastProgressAt: 0
   };
 
-  const AI_TTS_VOICES = [
-    { id: 'ai:Charon', name: 'Charon', desc: 'Nam - Trầm, kể chuyện' },
-    { id: 'ai:Algenib', name: 'Algenib', desc: 'Nam - Trầm khàn, có chiều sâu' },
-    { id: 'ai:Iapetus', name: 'Iapetus', desc: 'Nam - Trung, sáng rõ' },
-    { id: 'ai:Fenrir', name: 'Fenrir', desc: 'Nam - Mạnh mẽ, nội lực' },
-    { id: 'ai:Rasalgethi', name: 'Rasalgethi', desc: 'Nam - Chững chạc, điềm đạm' },
-    { id: 'ai:Despina', name: 'Despina', desc: 'Nữ - Mượt mà, cảm xúc' },
-    { id: 'ai:Aoede', name: 'Aoede', desc: 'Nữ - Truyền cảm, tự nhiên' },
-    { id: 'ai:Kore', name: 'Kore', desc: 'Nữ - Dịu dàng, đọc đêm' },
-    { id: 'ai:Zephyr', name: 'Zephyr', desc: 'Nữ - Sáng, trẻ trung' },
-    { id: 'ai:Leda', name: 'Leda', desc: 'Nữ - Nhẹ nhàng, thanh thoát' },
-    { id: 'ai:Sulafat', name: 'Sulafat', desc: 'Nữ - Ấm áp, đều giọng' }
-  ];
-
   let settings = loadSettings();
   let db = null;
-  let state = {
+
+  const state = {
     novels: [],
+    bookmarks: [],
+    trash: [],
+    shelfFilter: 'all',
     currentNovelId: null,
     currentChapterId: null,
     editingNovelId: null,
+    pendingCoverUrl: '',
     showRawInReader: false,
     barsVisible: true,
+    chapterSortDesc: false,
     batchCancel: false,
     batchRunning: false,
+    preTranslateBlocked: false,
     preTranslatingId: null,
-    chapterSortDesc: false,
+    selectedParaIdx: -1,
     autoScroll: {
       active: false,
       pausedByUser: false,
       touching: false,
       resumeTimer: null,
+      hideBarsTimer: null,
       rafId: null,
       lastTime: 0,
       exactTop: 0,
       autoNextTimer: null,
       wakeLock: null
     },
-    tts: {
-      active: false,
-      paused: false,
-      mode: 'sys', // 'ai' | 'sys'
+    player: {
+      track: null,
+      audio: new Audio(),
+      novelId: null,
+      chapterId: null,
+      chapterTitle: '',
+      voice: 'system',
       nodes: [],
-      index: 0,
-      activeNodeIdx: -1,
-      utterance: null,
-      speakTimer: null,
-      abortController: null,
-      audio: null,
-      audioUrl: null,
-      chunks: [],
-      chunkIdx: 0,
-      cache: new Map(), // chunkIdx -> Promise<Blob>
-      sessionToken: 0
+      activeNode: -1,
+      ready: false,
+      metricsText: ''
     },
     sleepTimer: {
       mode: '0',
@@ -105,26 +99,2278 @@
     }
   };
 
-  function saveProgressSync(novelId, chapterId, scrollPercent) {
+  const $ = (id) => document.getElementById(id);
+  const Speech = window.TruyenSpeech;
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY) || localStorage.getItem('truyen_ai_settings_v1');
+      const parsed = raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : { ...DEFAULT_SETTINGS };
+      // One-time reset on upgrade: turn off preGenerateNext & force diem-dam default
+      if (!parsed.migratedV2Audio) {
+        parsed.preGenerateNext = false;
+        parsed.ttsVoice = 'system';
+        parsed.migratedV2Audio = true;
+      }
+      if (parsed.ttsVoice && !parsed.ttsVoice.startsWith('ai:') && parsed.ttsVoice !== 'diem-dam' && parsed.ttsVoice !== 'system') {
+        parsed.ttsVoice = 'system';
+      }
+      return parsed;
+    } catch {
+      return { ...DEFAULT_SETTINGS };
+    }
+  }
+
+  function saveSettings() {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  }
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  let toastTimer = null;
+  function showToast(msg, duration = 2600) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
+  }
+
+  // =========================================================================
+  // 1. INDEXEDDB & SEPARATED USER STATE / AUDIO CACHE (240 MB CAP)
+  // =========================================================================
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const d = e.target.result;
+        if (!d.objectStoreNames.contains('novels')) d.createObjectStore('novels', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('user_state')) d.createObjectStore('user_state', { keyPath: 'key' });
+        if (!d.objectStoreNames.contains('bookmarks')) d.createObjectStore('bookmarks', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('trash')) d.createObjectStore('trash', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('epub_images')) d.createObjectStore('epub_images', { keyPath: 'key' });
+        if (!d.objectStoreNames.contains('tts_audio')) d.createObjectStore('tts_audio', { keyPath: 'key' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function dbGetAll(store) {
+    return new Promise((resolve) => {
+      const tx = db.transaction(store, 'readonly');
+      const req = tx.objectStore(store).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => resolve([]);
+    });
+  }
+
+  function dbGet(store, key) {
+    return new Promise((resolve) => {
+      const tx = db.transaction(store, 'readonly');
+      const req = tx.objectStore(store).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  }
+
+  function dbPut(store, obj) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(store, 'readwrite');
+      tx.objectStore(store).put(obj);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function dbDelete(store, key) {
+    return new Promise((resolve) => {
+      const tx = db.transaction(store, 'readwrite');
+      tx.objectStore(store).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  }
+
+  async function dbSaveNovel(novel) {
+    novel.updatedAt = Date.now();
+    await dbPut('novels', novel);
+  }
+
+  // Purge deprecated VAIS1000 / Trầm Vang / old 25hours_single (v1) voice caches
+  async function purgeDeprecatedVoiceCaches() {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        for (const k of keys) {
+          if (k.includes('truyen-voice-vi-1') || k.includes('vais1000') || k.includes('tram-vang') || k.includes('truyen-piper-v2') || k === 'truyen-diem-dam-v1') {
+            await caches.delete(k);
+          }
+        }
+      }
+      indexedDB.deleteDatabase('truyen-voice-vi-1');
+      indexedDB.deleteDatabase('truyen-diem-dam-v1');
+    } catch {}
+  }
+
+  async function migrateFromV1IfNeeded() {
+    const existing = await dbGetAll('novels');
+    if (existing.length > 0) return;
+    try {
+      const v1Novels = await new Promise((resolve) => {
+        const req = indexedDB.open('TruyenAIDB', 2);
+        req.onupgradeneeded = () => {
+          // Don't create empty v1 DB
+          req.transaction.abort();
+          resolve([]);
+        };
+        req.onsuccess = () => {
+          const d = req.result;
+          if (!d.objectStoreNames.contains('novels')) { d.close(); return resolve([]); }
+          const tx = d.transaction('novels', 'readonly');
+          const r = tx.objectStore('novels').getAll();
+          r.onsuccess = () => { d.close(); resolve(r.result || []); };
+          r.onerror = () => { d.close(); resolve([]); };
+        };
+        req.onerror = () => resolve([]);
+      });
+      for (const n of v1Novels) {
+        await dbPut('novels', n);
+      }
+    } catch {}
+  }
+
+  async function getAudioCacheStats() {
+    const items = await dbGetAll('tts_audio');
+    const totalBytes = items.reduce((s, x) => s + (x.size || x.body?.size || 0), 0);
+    return { count: items.length, totalBytes };
+  }
+
+  let lastAudioPruneAt = 0;
+  async function pruneAudioCache(force = false) {
+    const now = Date.now();
+    if (!force && now - lastAudioPruneAt < 5 * 60 * 1000) return;
+    lastAudioPruneAt = now;
+    const cutoff = now - MAX_AUDIO_AGE_MS;
+    const meta = [];
+    let total = 0;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('tts_audio', 'readonly');
+      const req = tx.objectStore('tts_audio').openCursor();
+      req.onsuccess = (e) => {
+        const cursor = e.target.result;
+        if (!cursor) { resolve(); return; }
+        const v = cursor.value;
+        const sz = v?.size || v?.body?.size || 0;
+        const ts = v?.ts || 0;
+        meta.push({ key: v.key, sz, ts });
+        total += sz;
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+    if (meta.length === 0) return;
+    meta.sort((a, b) => a.ts - b.ts);
+    for (const item of meta) {
+      if (item.ts < cutoff || total > MAX_AUDIO_CACHE_BYTES) {
+        await dbDelete('tts_audio', item.key);
+        total -= item.sz;
+      }
+    }
+  }
+
+  async function getReadProgress(novelId, chapterId) {
+    let lsItem = null;
     try {
       const map = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
-      map[`${novelId}:${chapterId}`] = { scrollPercent, ts: Date.now() };
+      lsItem = map[`${novelId}:${chapterId}`] || null;
+    } catch {}
+    const dbRec = await dbGet('user_state', `read:${novelId}:${chapterId}`);
+    if (lsItem && dbRec) {
+      return (dbRec.ts || 0) >= (lsItem.ts || 0) ? (dbRec.scrollPercent || 0) : (lsItem.scrollPercent || 0);
+    }
+    if (dbRec) return dbRec.scrollPercent || 0;
+    return lsItem?.scrollPercent || 0;
+  }
+
+  function isValidReadPercent(v) {
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+  }
+
+  function isValidListenSeconds(v) {
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  }
+
+  function saveReadProgress(novelId, chapterId, scrollPercent, persistDB = true, customTs = null) {
+    if (!isValidReadPercent(scrollPercent)) return;
+    const ts = Number.isFinite(customTs) && customTs > 0 ? customTs : Date.now();
+    try {
+      const map = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
+      map[`${novelId}:${chapterId}`] = { scrollPercent, ts };
       localStorage.setItem(PROGRESS_KEY, JSON.stringify(map));
-    } catch {
-      // Ignore quota errors
+    } catch {}
+    if (persistDB) {
+      dbPut('user_state', { key: `read:${novelId}:${chapterId}`, scrollPercent, ts });
     }
   }
 
-  function getProgressSync(novelId, chapterId) {
+  let lastListenDbAt = 0;
+  let lastListenVal = -1;
+  async function getListenPosition(novelId, chapterId, voice) {
+    const key = `listen:${novelId}:${chapterId}:${voice}`;
+    let lsItem = null;
     try {
       const map = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
-      return map[`${novelId}:${chapterId}`] || null;
-    } catch {
-      return null;
+      lsItem = map[key] || null;
+    } catch {}
+    const dbRec = await dbGet('user_state', key);
+    if (lsItem && dbRec) {
+      return (dbRec.ts || 0) >= (lsItem.ts || 0) ? (dbRec.seconds || 0) : (lsItem.seconds || 0);
+    }
+    if (dbRec) return dbRec.seconds || 0;
+    return lsItem?.seconds || 0;
+  }
+
+  function saveListenPosition(novelId, chapterId, voice, seconds, forceDB = false, customTs = null) {
+    if (!isValidListenSeconds(seconds)) return;
+    const now = Number.isFinite(customTs) && customTs > 0 ? customTs : Date.now();
+    const key = `listen:${novelId}:${chapterId}:${voice}`;
+    if (!forceDB && Math.abs(seconds - lastListenVal) < 2 && now - lastListenDbAt < 2000) return;
+    lastListenVal = seconds;
+    try {
+      const map = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
+      map[key] = { seconds, ts: now };
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(map));
+    } catch {}
+    if (forceDB || now - lastListenDbAt >= 5000) {
+      lastListenDbAt = now;
+      dbPut('user_state', { key, seconds, ts: now });
     }
   }
 
-  // Minimal silent video stream fallback (NoSleep) for browsers/HTTP/MIUI where Screen Wake Lock API fails or is blocked
+  function getNovel(id) {
+    return state.novels.find((n) => n.id === id) || null;
+  }
+
+  function getChapter(novel, chapId) {
+    return novel?.chapters?.find((c) => c.id === chapId) || null;
+  }
+
+  function extractChapterNumber(chap) {
+    const title = String(chap.title || '');
+    const volMatch = title.match(/(?:tập|vol\.?|quyển)\s*(\d+)/i);
+    const chapMatch = title.match(/(?:chương|chapter|hồi|tiết|ch\.?)\s*(\d+(?:\.\d+)?)/i);
+    if (volMatch && chapMatch) return parseInt(volMatch[1], 10) * 10000 + parseFloat(chapMatch[1]);
+    if (chapMatch) return parseFloat(chapMatch[1]);
+    if (volMatch) return parseInt(volMatch[1], 10) * 10000;
+    const idMatch = String(chap.id || '').match(/(\d+)/);
+    return idMatch ? parseFloat(idMatch[1]) : Number.MAX_SAFE_INTEGER;
+  }
+
+  function sortChaptersInPlace(chapters) {
+    if (!Array.isArray(chapters)) return;
+    chapters.sort((a, b) => {
+      const na = extractChapterNumber(a);
+      const nb = extractChapterNumber(b);
+      if (na !== nb) return na - nb;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+  }
+
+  // =========================================================================
+  // 2. INCREMENTAL GITHUB SYNC (CATALOG.JSON + SHA-256 + CONFLICT PROTECTION)
+  // =========================================================================
+  async function verifySha256(text, expectedHex) {
+    if (!expectedHex || !crypto?.subtle) return true;
+    const buf = new TextEncoder().encode(text);
+    const digest = await crypto.subtle.digest('SHA-256', buf);
+    const actual = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    return actual === expectedHex;
+  }
+
+  async function syncFromCloud(silent = false) {
+    const catUrl = (settings.catalogSyncUrl || './data/catalog.json').trim();
+    if (!catUrl || (location.protocol === 'file:' && catUrl.startsWith('./'))) {
+      if (!silent) showToast('Mở qua HTTPS hoặc localhost để đồng bộ GitHub');
+      return;
+    }
+
+    const syncBtn = $('btn-cloud-sync');
+    if (syncBtn) syncBtn.disabled = true;
+
+    try {
+      const sep = catUrl.includes('?') ? '&' : '?';
+      const res = await fetch(`${catUrl}${sep}_t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) {
+        if (!silent) showToast(`Không tải được catalog.json (HTTP ${res.status})`);
+        return;
+      }
+      const catalog = await res.json();
+      if (!Array.isArray(catalog.novels)) {
+        if (!silent) showToast('catalog.json không đúng định dạng');
+        return;
+      }
+
+      const baseDir = catUrl.slice(0, catUrl.lastIndexOf('/') + 1);
+      let newOrUpdated = 0;
+      let conflicts = 0;
+      let totalFailedChaps = 0;
+
+      for (const cNovel of catalog.novels) {
+        let localNovel = getNovel(cNovel.id);
+        let infoData = null;
+        let novelChanged = false;
+
+        // Fetch info.json only if novel is new or metadata updated
+        if (!localNovel || (cNovel.updatedAt || 0) > (localNovel.remoteUpdatedAt || 0)) {
+          try {
+            const infoRes = await fetch(`${baseDir}novels/${encodeURIComponent(cNovel.id)}/info.json?_t=${Date.now()}`, { cache: 'no-store' });
+            if (infoRes.ok) infoData = await infoRes.json();
+          } catch {}
+        }
+
+        if (!localNovel) {
+          localNovel = {
+            id: cNovel.id,
+            title: infoData?.title || cNovel.title,
+            genre: infoData?.genre || cNovel.genre || 'sat-nghia',
+            cover: infoData?.cover || cNovel.cover || '',
+            category: infoData?.category || cNovel.category || 'reading',
+            glossary: infoData?.glossary || [],
+            illustrations: infoData?.illustrations || [],
+            characters: infoData?.characters || [],
+            chapters: [],
+            lastChapterId: null,
+            remoteUpdatedAt: cNovel.updatedAt || 0,
+            updatedAt: Date.now()
+          };
+        } else if (infoData) {
+          if (infoData.cover && infoData.cover !== localNovel.cover && !localNovel.localCoverEdited) {
+            localNovel.cover = infoData.cover;
+            novelChanged = true;
+          }
+          if (infoData.category && infoData.category !== localNovel.category && !localNovel.localCategoryEdited) {
+            localNovel.category = infoData.category;
+            novelChanged = true;
+          }
+          if (Array.isArray(infoData.glossary)) {
+            const { merged, changed } = mergeGlossaryEntries(localNovel.glossary || [], infoData.glossary, 0);
+            if (changed) { localNovel.glossary = merged; novelChanged = true; }
+          }
+          if ((cNovel.updatedAt || 0) > (localNovel.remoteUpdatedAt || 0)) {
+            localNovel.remoteUpdatedAt = cNovel.updatedAt || localNovel.remoteUpdatedAt;
+            novelChanged = true;
+          }
+        }
+
+        const localMap = new Map((localNovel.chapters || []).map((c) => [c.id, c]));
+        let failedChaps = 0;
+
+        const pendingEntries = (cNovel.chapters || []).filter((cEntry) => {
+          const lc = localMap.get(cEntry.id);
+          return !(lc && ((lc.contentHash && lc.contentHash === cEntry.contentHash) || (lc.remoteHash && lc.remoteHash === cEntry.contentHash)));
+        });
+
+        let fetchedCount = 0;
+        const CONCURRENCY = 6;
+        const fetchOne = async (cEntry) => {
+          let chapRes;
+          try {
+            chapRes = await fetch(`${baseDir}novels/${encodeURIComponent(cNovel.id)}/chapters/${encodeURIComponent(cEntry.id)}.json?_t=${Date.now()}`, { cache: 'no-store' });
+          } catch {
+            return { cEntry, ok: false };
+          }
+          if (!chapRes.ok) return { cEntry, ok: false };
+          const rawChapText = await chapRes.text();
+          let remoteChap;
+          try {
+            remoteChap = JSON.parse(rawChapText);
+          } catch {
+            return { cEntry, ok: false };
+          }
+          if (!remoteChap || remoteChap.id !== cEntry.id) return { cEntry, ok: false };
+          if (cEntry.contentHash) {
+            const canonical = JSON.stringify({
+              id: remoteChap.id,
+              title: remoteChap.title ?? remoteChap.id,
+              raw: remoteChap.raw ?? '',
+              translated: remoteChap.translated ?? '',
+              translatedAt: remoteChap.translatedAt || 0,
+              updatedAt: remoteChap.updatedAt || 0,
+              version: remoteChap.version || 1
+            });
+            const okHash = await verifySha256(canonical, cEntry.contentHash);
+            if (!okHash) return { cEntry, ok: false };
+          }
+          return { cEntry, ok: true, remoteChap };
+        };
+
+        const results = new Array(pendingEntries.length);
+        let cursor = 0;
+        const worker = async () => {
+          while (cursor < pendingEntries.length) {
+            const idx = cursor++;
+            results[idx] = await fetchOne(pendingEntries[idx]);
+            fetchedCount++;
+            if (pendingEntries.length > 5 && (fetchedCount === 1 || fetchedCount % 12 === 0 || fetchedCount === pendingEntries.length)) {
+              showToast(`☁️ Đang tải ${fetchedCount}/${pendingEntries.length} chương…`, 2500);
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, pendingEntries.length) }, worker));
+
+        for (const item of results) {
+          if (!item || !item.ok) { failedChaps++; continue; }
+          const { cEntry, remoteChap } = item;
+          const lc = localMap.get(cEntry.id);
+
+          if (!lc) {
+            localNovel.chapters.push({
+              id: remoteChap.id,
+              title: remoteChap.title,
+              raw: remoteChap.raw || '',
+              translated: remoteChap.translated || '',
+              translatedAt: remoteChap.translatedAt || 0,
+              updatedAt: remoteChap.updatedAt || 0,
+              contentHash: cEntry.contentHash || remoteChap.contentHash || '',
+              version: remoteChap.version || 1
+            });
+            newOrUpdated++;
+            novelChanged = true;
+          } else {
+            // Protect newer or locally-edited translations
+            const localNewer = (lc.translatedAt || 0) > (remoteChap.translatedAt || 0);
+            const bothDifferent = lc.localEdited && lc.translated && remoteChap.translated && lc.translated !== remoteChap.translated;
+            const missingTimestamp = !lc.translatedAt && lc.translated && remoteChap.translated && lc.translated !== remoteChap.translated;
+
+            if (localNewer) {
+              // Keep local newer translation, only update hash marker so we don't re-fetch endlessly
+              lc.remoteHash = cEntry.contentHash;
+              novelChanged = true;
+            } else if (bothDifferent || missingTimestamp) {
+              lc.conflictTranslation = remoteChap.translated;
+              lc.conflictTitle = remoteChap.title;
+              lc.conflictTranslatedAt = remoteChap.translatedAt || 0;
+              lc.contentHash = cEntry.contentHash || lc.contentHash;
+              conflicts++;
+              novelChanged = true;
+            } else {
+              lc.title = remoteChap.title || lc.title;
+              if (remoteChap.raw) lc.raw = remoteChap.raw;
+              if (remoteChap.translated) {
+                lc.translated = remoteChap.translated;
+                lc.translatedAt = remoteChap.translatedAt || Date.now();
+              }
+              lc.contentHash = cEntry.contentHash || remoteChap.contentHash || '';
+              lc.version = remoteChap.version || lc.version || 1;
+              newOrUpdated++;
+              novelChanged = true;
+            }
+          }
+        }
+
+        if (novelChanged || !getNovel(localNovel.id)) {
+          sortChaptersInPlace(localNovel.chapters);
+          await dbSaveNovel(localNovel);
+        }
+        totalFailedChaps += failedChaps;
+      }
+
+      state.novels = (await dbGetAll('novels')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      renderLibrary();
+      if (state.currentNovelId && $('view-novel').classList.contains('active')) {
+        const cur = getNovel(state.currentNovelId);
+        if (cur) renderChaptersTab(cur);
+      }
+
+      if (totalFailedChaps > 0) {
+        if (!silent) {
+          const parts = [];
+          if (newOrUpdated > 0) parts.push(`đã cập nhật ${newOrUpdated} chương`);
+          if (conflicts > 0) parts.push(`${conflicts} xung đột`);
+          parts.push(`${totalFailedChaps} chương lỗi tải/SHA-256 (đã giữ bản cũ, sẽ thử lại lần sau)`);
+          showToast(`⚠️ Đồng bộ chưa đủ: ${parts.join(', ')}.`, 4200);
+        }
+      } else if (newOrUpdated > 0 || conflicts > 0) {
+        const msg = conflicts > 0
+          ? `☁️ Đã tải ${newOrUpdated} chương mới (${conflicts} chương có bản đối chiếu)`
+          : `☁️ Đã tải ${newOrUpdated} chương mới!`;
+        showToast(msg, 3200);
+      } else if (!silent) {
+        showToast('☁️ Đã ở bản mới nhất');
+      }
+    } catch (err) {
+      if (!silent) showToast(`Lỗi đồng bộ: ${err.message}`, 3500);
+    } finally {
+      if (syncBtn) syncBtn.disabled = false;
+    }
+  }
+
+  // =========================================================================
+  // 3. GITHUB GIST PROGRESS SYNC (SEPARATE FROM CONTENT)
+  // =========================================================================
+  let gistPushTimer = null;
+  function scheduleGistPush(delayMs = 10000) {
+    if (!(settings.gistId || '').trim() || !(settings.gistToken || '').trim()) return;
+    clearTimeout(gistPushTimer);
+    gistPushTimer = setTimeout(() => syncGistPush(true), delayMs);
+  }
+
+  function isPlainObject(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function mergeGlossaryEntries(baseList, incomingList, fallbackIncomingTs = 0) {
+    const bySrc = new Map();
+    const out = [];
+    const norm = (g, fallbackTs) => {
+      if (!g || typeof g !== 'object' || !g.src) return null;
+      const src = String(g.src).trim();
+      if (!src) return null;
+      const isDel = g.deleted === true;
+      const dst = isDel ? '' : String(g.dst || '').trim();
+      if (!isDel && !dst) return null;
+      const ts = Number(g.updatedAt || g.deletedAt || fallbackTs || 0);
+      const item = { src, dst, updatedAt: Number.isFinite(ts) ? ts : 0 };
+      if (isDel) {
+        item.deleted = true;
+        item.deletedAt = Number(g.deletedAt || item.updatedAt || 0);
+      } else if (g.conflictDst && g.conflictDst !== dst) {
+        item.conflictDst = g.conflictDst;
+      }
+      return item;
+    };
+
+    for (const raw of baseList || []) {
+      const item = norm(raw, 0);
+      if (!item) continue;
+      if (!bySrc.has(item.src)) {
+        bySrc.set(item.src, item);
+        out.push(item);
+      } else {
+        const prev = bySrc.get(item.src);
+        if (item.updatedAt > prev.updatedAt || (item.updatedAt === prev.updatedAt && item.deleted && !prev.deleted)) {
+          prev.dst = item.dst;
+          prev.updatedAt = item.updatedAt;
+          if (item.deleted) {
+            prev.deleted = true;
+            prev.deletedAt = item.deletedAt || item.updatedAt;
+            delete prev.conflictDst;
+          } else {
+            delete prev.deleted;
+            delete prev.deletedAt;
+            delete prev.conflictDst;
+          }
+        }
+      }
+    }
+
+    let changed = false;
+    let conflicts = 0;
+    for (const raw of incomingList || []) {
+      const inc = norm(raw, fallbackIncomingTs);
+      if (!inc) continue;
+      const cur = bySrc.get(inc.src);
+      if (!cur) {
+        bySrc.set(inc.src, inc);
+        out.push(inc);
+        changed = true;
+        continue;
+      }
+      const curAt = Number(cur.updatedAt || 0);
+      const incAt = Number(inc.updatedAt || 0);
+
+      if (inc.deleted) {
+        if (cur.deleted) {
+          if (incAt > curAt) {
+            cur.updatedAt = incAt;
+            cur.deletedAt = inc.deletedAt || incAt;
+            changed = true;
+          }
+        } else if (incAt >= curAt) {
+          cur.deleted = true;
+          cur.deletedAt = inc.deletedAt || incAt;
+          cur.updatedAt = incAt;
+          cur.dst = '';
+          delete cur.conflictDst;
+          changed = true;
+        }
+        continue;
+      }
+
+      // Incoming is active (!inc.deleted)
+      if (cur.deleted) {
+        if (incAt > curAt) {
+          delete cur.deleted;
+          delete cur.deletedAt;
+          cur.dst = inc.dst;
+          cur.updatedAt = incAt;
+          delete cur.conflictDst;
+          changed = true;
+        }
+        // If incAt <= curAt: tombstone wins — do NOT revive deleted glossary entry!
+        continue;
+      }
+
+      if (cur.dst === inc.dst) {
+        if (incAt > curAt) { cur.updatedAt = incAt; changed = true; }
+        if (cur.conflictDst === inc.dst) { delete cur.conflictDst; changed = true; }
+      } else {
+        if (incAt > curAt) {
+          cur.dst = inc.dst;
+          cur.updatedAt = incAt;
+          delete cur.conflictDst;
+          changed = true;
+        } else if (curAt === incAt && !cur.conflictDst) {
+          cur.conflictDst = inc.dst;
+          conflicts++;
+          changed = true;
+        }
+      }
+    }
+    return { merged: out, changed, conflicts };
+  }
+
+  const GIST_PENDING_KEY = 'truyen_ai_v2_pending_gist';
+  const DEVICE_ID_KEY = 'truyen_ai_v2_device_id';
+  let gistPushInFlight = false;
+  let gistPushQueued = false;
+  let gistPushGen = 0;
+
+  function getDeviceId() {
+    try {
+      let id = localStorage.getItem(DEVICE_ID_KEY);
+      if (!id) {
+        id = 'dev_' + uid();
+        localStorage.setItem(DEVICE_ID_KEY, id);
+      }
+      return id;
+    } catch {
+      return 'dev_default';
+    }
+  }
+
+  async function buildLocalGistPayload() {
+    const progressEntries = {};
+    for (const u of await dbGetAll('user_state')) {
+      if (u.key.startsWith('read:') && isValidReadPercent(u.scrollPercent)) {
+        progressEntries[u.key] = { scrollPercent: u.scrollPercent, ts: u.ts || 0 };
+      } else if (u.key.startsWith('listen:') && isValidListenSeconds(u.seconds)) {
+        progressEntries[u.key] = { seconds: u.seconds, ts: u.ts || 0 };
+      }
+    }
+    try {
+      const lsMap = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
+      for (const [k, v] of Object.entries(lsMap)) {
+        if (!v || typeof v !== 'object') continue;
+        if (k.startsWith('listen:')) {
+          if (isValidListenSeconds(v.seconds) && (v.ts || 0) > (progressEntries[k]?.ts || 0)) {
+            progressEntries[k] = { seconds: v.seconds, ts: v.ts || 0 };
+          }
+        } else if (k.includes(':')) {
+          const fullKey = `read:${k}`;
+          if (isValidReadPercent(v.scrollPercent) && (v.ts || 0) > (progressEntries[fullKey]?.ts || 0)) {
+            progressEntries[fullKey] = { scrollPercent: v.scrollPercent, ts: v.ts || 0 };
+          }
+        }
+      }
+    } catch {}
+    return {
+      updatedAt: settings.lastProgressAt || Date.now(),
+      lastNovelId: settings.lastNovelId,
+      lastChapterId: settings.lastChapterId,
+      lastListenNovelId: settings.lastListenNovelId,
+      lastListenChapterId: settings.lastListenChapterId,
+      progressEntries,
+      novels: state.novels.map((n) => ({
+        id: n.id,
+        lastChapterId: n.lastChapterId,
+        category: n.category || 'reading',
+        updatedAt: n.updatedAt || 0,
+        glossary: (n.glossary || []).map((g) => g.deleted
+          ? { src: g.src, dst: '', deleted: true, deletedAt: Number(g.deletedAt || g.updatedAt || 0), updatedAt: Number(g.updatedAt || 0) }
+          : { src: g.src, dst: g.dst, updatedAt: Number(g.updatedAt || 0) }
+        )
+      }))
+    };
+  }
+
+  function validateGistDocSchema(doc, fname) {
+    if (!isPlainObject(doc)) {
+      throw new Error(`Tệp Gist "${fname}" sai cấu trúc đối tượng — dừng ghi để tránh mất dữ liệu`);
+    }
+    if (doc.updatedAt !== undefined && (typeof doc.updatedAt !== 'number' || !Number.isFinite(doc.updatedAt))) {
+      throw new Error(`Tệp Gist "${fname}" sai kiểu trường "updatedAt" — dừng ghi để tránh mất dữ liệu`);
+    }
+    if (doc.progressEntries !== undefined && !isPlainObject(doc.progressEntries)) {
+      throw new Error(`Tệp Gist "${fname}" sai cấu trúc trường "progressEntries" — dừng ghi để tránh mất dữ liệu`);
+    }
+    if (doc.listenProgress !== undefined && !isPlainObject(doc.listenProgress)) {
+      throw new Error(`Tệp Gist "${fname}" sai cấu trúc trường "listenProgress" — dừng ghi để tránh mất dữ liệu`);
+    }
+    if (doc.bookmarks !== undefined && !Array.isArray(doc.bookmarks)) {
+      throw new Error(`Tệp Gist "${fname}" sai cấu trúc trường "bookmarks" — dừng ghi để tránh mất dữ liệu`);
+    }
+    if (doc.glossaryByNovel !== undefined && !isPlainObject(doc.glossaryByNovel)) {
+      throw new Error(`Tệp Gist "${fname}" sai cấu trúc trường "glossaryByNovel" — dừng ghi để tránh mất dữ liệu`);
+    }
+    if (doc.charNotesByNovel !== undefined && !isPlainObject(doc.charNotesByNovel)) {
+      throw new Error(`Tệp Gist "${fname}" sai cấu trúc trường "charNotesByNovel" — dừng ghi để tránh mất dữ liệu`);
+    }
+    if (doc.novels !== undefined) {
+      if (!Array.isArray(doc.novels)) {
+        throw new Error(`Tệp Gist "${fname}" sai cấu trúc trường "novels" — dừng ghi để tránh mất dữ liệu`);
+      }
+      for (const rn of doc.novels) {
+        if (!isPlainObject(rn)) {
+          throw new Error(`Tệp Gist "${fname}" có phần tử không hợp lệ trong "novels" — dừng ghi`);
+        }
+        if (rn.glossary !== undefined && !Array.isArray(rn.glossary)) {
+          throw new Error(`Tệp Gist "${fname}" sai cấu trúc trường "novels[].glossary" — dừng ghi`);
+        }
+      }
+    }
+  }
+
+  async function extractGistDocsStrict(gistPayload) {
+    if (!isPlainObject(gistPayload) || !Object.prototype.hasOwnProperty.call(gistPayload, 'files') || !isPlainObject(gistPayload.files)) {
+      throw new Error('Phản hồi Gist thiếu trường "files" hợp lệ — dừng ghi để tránh mất dữ liệu');
+    }
+    const docs = [];
+    for (const [fname, fobj] of Object.entries(gistPayload.files)) {
+      if (fname !== 'sync_data.json' && !fname.startsWith('sync_device_')) continue;
+      if (!isPlainObject(fobj)) {
+        throw new Error(`Tệp Gist "${fname}" không hợp lệ — dừng đồng bộ để tránh mất dữ liệu`);
+      }
+      let content = fobj.content;
+      if (fobj.truncated === true) {
+        if (fobj.raw_url) {
+          const rawRes = await fetch(fobj.raw_url, { cache: 'no-store' });
+          if (!rawRes.ok) throw new Error(`Tệp Gist "${fname}" bị cắt và không tải được bản đầy đủ (HTTP ${rawRes.status})`);
+          content = await rawRes.text();
+        } else {
+          throw new Error(`Tệp Gist "${fname}" bị cắt (truncated) — dừng ghi để tránh mất dữ liệu`);
+        }
+      }
+      if (typeof content !== 'string' || !content.trim()) {
+        throw new Error(`Tệp Gist "${fname}" thiếu nội dung — dừng ghi để tránh mất dữ liệu`);
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(content);
+      } catch {
+        throw new Error(`Tệp Gist "${fname}" lỗi cú pháp JSON — dừng ghi để tránh mất dữ liệu`);
+      }
+      validateGistDocSchema(parsed, fname);
+      docs.push(parsed);
+    }
+    return docs;
+  }
+
+  function mergeGistPayloads(docs) {
+    const merged = {
+      updatedAt: 0,
+      lastNovelId: null,
+      lastChapterId: null,
+      lastListenNovelId: null,
+      lastListenChapterId: null,
+      progressEntries: {},
+      novels: []
+    };
+    const novelMap = new Map();
+    let bestReadAt = -1;
+    let bestListenAt = -1;
+
+    for (const doc of docs) {
+      if (!doc || typeof doc !== 'object') continue;
+      const docAt = Number(doc.updatedAt || 0);
+      if (docAt > merged.updatedAt) merged.updatedAt = docAt;
+      if (doc.lastNovelId && doc.lastChapterId && docAt >= bestReadAt) {
+        bestReadAt = docAt;
+        merged.lastNovelId = doc.lastNovelId;
+        merged.lastChapterId = doc.lastChapterId;
+      }
+      if (doc.lastListenNovelId && doc.lastListenChapterId && docAt >= bestListenAt) {
+        bestListenAt = docAt;
+        merged.lastListenNovelId = doc.lastListenNovelId;
+        merged.lastListenChapterId = doc.lastListenChapterId;
+      }
+
+      if (doc.progressEntries && typeof doc.progressEntries === 'object') {
+        for (const [k, val] of Object.entries(doc.progressEntries)) {
+          if (k.startsWith('read:')) {
+            const pct = typeof val === 'number' ? val : val?.scrollPercent;
+            const rTs = typeof val === 'object' && val !== null ? Number(val.ts || 0) : docAt;
+            if (!isValidReadPercent(pct) || !Number.isFinite(rTs) || rTs <= 0) continue;
+            if (!merged.progressEntries[k] || rTs > Number(merged.progressEntries[k].ts || 0)) {
+              merged.progressEntries[k] = { scrollPercent: pct, ts: rTs };
+            }
+          } else if (k.startsWith('listen:') && val && typeof val === 'object') {
+            const rTs = Number(val.ts || 0);
+            if (!isValidListenSeconds(val.seconds) || !Number.isFinite(rTs) || rTs <= 0) continue;
+            if (!merged.progressEntries[k] || rTs > Number(merged.progressEntries[k].ts || 0)) {
+              merged.progressEntries[k] = { seconds: val.seconds, ts: rTs };
+            }
+          }
+        }
+      }
+
+      for (const rn of doc.novels || []) {
+        if (!rn || !rn.id) continue;
+        const rnAt = Number(rn.updatedAt || docAt || 0);
+        const cur = novelMap.get(rn.id);
+        if (!cur) {
+          const { merged: initGloss } = mergeGlossaryEntries([], rn.glossary || [], 0);
+          novelMap.set(rn.id, {
+            id: rn.id,
+            lastChapterId: rn.lastChapterId || null,
+            category: rn.category || 'reading',
+            updatedAt: rnAt,
+            glossary: initGloss
+          });
+        } else {
+          if (rnAt >= cur.updatedAt) {
+            if (rn.lastChapterId) cur.lastChapterId = rn.lastChapterId;
+            if (rn.category) cur.category = rn.category;
+            cur.updatedAt = rnAt;
+          }
+          if (Array.isArray(rn.glossary)) {
+            cur.glossary = mergeGlossaryEntries(cur.glossary, rn.glossary, 0).merged;
+          }
+        }
+      }
+    }
+    merged.novels = Array.from(novelMap.values());
+    return merged;
+  }
+
+  // Unique per-document-load ID (never reused from sessionStorage) so reloads and duplicated tabs
+  // NEVER collide on the same Gist shard filename even if a previous keepalive PATCH arrives late.
+  const TAB_SESSION_ID = uid();
+
+  async function runSerializedGistPush(gistId, token, silent) {
+    const devPrefix = `sync_device_${getDeviceId()}_`;
+    const sessionFile = `${devPrefix}${TAB_SESSION_ID}.json`;
+    do {
+      gistPushQueued = false;
+      const genAtStart = gistPushGen;
+      const lsProgAtStart = (() => { try { return localStorage.getItem(PROGRESS_KEY) || ''; } catch { return ''; } })();
+      const localPayload = await buildLocalGistPayload();
+
+      const getRes = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
+        cache: 'no-store'
+      });
+      if (!getRes.ok) throw new Error(`HTTP ${getRes.status}`);
+      const gist = await getRes.json();
+      // Strict check: missing files, truncated, corrupt JSON or invalid field schema aborts BEFORE PATCH!
+      const remoteDocs = await extractGistDocsStrict(gist);
+      const mergedPayload = mergeGistPayloads([...remoteDocs, localPayload]);
+
+      // Write exclusively to this tab's own session shard so a late-arriving keepalive PATCH
+      // from a closing tab can NEVER overwrite another tab's newer shard or a shared file.
+      const patchFiles = {
+        [sessionFile]: { content: JSON.stringify(mergedPayload, null, 2) }
+      };
+
+      // Optional safe GC: prune stale session shards from this same device older than 10 min (> 6 shards)
+      // (10 min >> browser keepalive max window, keeping Gist tidy across reloads without racing active tabs)
+      const nowMs = Date.now();
+      const staleCandidates = Object.entries(gist.files || {})
+        .filter(([fname]) => fname.startsWith(devPrefix) && fname !== sessionFile)
+        .map(([fname, fobj]) => {
+          try {
+            const parsed = JSON.parse(fobj?.content || '{}');
+            return { fname, updatedAt: Number(parsed.updatedAt || 0) };
+          } catch {
+            return { fname, updatedAt: 0 };
+          }
+        })
+        .filter((x) => x.updatedAt > 0 && (nowMs - x.updatedAt) > 600000)
+        .sort((a, b) => a.updatedAt - b.updatedAt);
+      if (staleCandidates.length > 6) {
+        for (const old of staleCandidates.slice(0, staleCandidates.length - 6)) {
+          patchFiles[old.fname] = null;
+        }
+      }
+
+      const patchRes = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+        method: 'PATCH',
+        keepalive: true,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ files: patchFiles })
+      });
+      if (!patchRes.ok) throw new Error(`HTTP ${patchRes.status}`);
+      const lsProgNow = (() => { try { return localStorage.getItem(PROGRESS_KEY) || ''; } catch { return ''; } })();
+      if (genAtStart === gistPushGen && !gistPushQueued && lsProgNow === lsProgAtStart) {
+        try { localStorage.removeItem(GIST_PENDING_KEY); } catch {}
+      }
+    } while (gistPushQueued);
+    if (!silent) showToast('⬆️ Đã hợp nhất & đẩy tiến độ lên Gist!');
+  }
+
+  const GIST_LOCK_KEY = 'truyen_ai_v2_gist_lock';
+  async function withGistPushLock(fn) {
+    if (navigator.locks?.request) {
+      return await navigator.locks.request('truyen_ai_v2_gist_push', fn);
+    }
+    // Fallback cross-tab lease lock with heartbeat renewal & fail-safe (never runs fn without confirmed ownership)
+    const owner = `${getDeviceId()}_${uid()}`;
+    const leaseMs = 4000;
+    const renewMs = 1200;
+    const maxWaitMs = 45000;
+    const waitDeadline = Date.now() + maxWaitMs;
+    let acquired = false;
+
+    while (Date.now() < waitDeadline) {
+      const now = Date.now();
+      let cur = null;
+      try { cur = JSON.parse(localStorage.getItem(GIST_LOCK_KEY) || 'null'); } catch {}
+      if (!cur || !cur.owner || Number(cur.expiresAt || 0) <= now) {
+        const nextSeq = Number(cur?.seq || 0) + 1;
+        try {
+          localStorage.setItem(GIST_LOCK_KEY, JSON.stringify({ owner, expiresAt: now + leaseMs, seq: nextSeq }));
+        } catch {}
+        await new Promise((r) => setTimeout(r, 15));
+        let check = null;
+        try { check = JSON.parse(localStorage.getItem(GIST_LOCK_KEY) || 'null'); } catch {}
+        if (check && check.owner === owner) {
+          acquired = true;
+          break;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 40));
+    }
+
+    if (!acquired) {
+      const err = new Error('Tab khác đang đồng bộ Gist — giữ cờ chờ để thử lại an toàn');
+      err.lockBusy = true;
+      throw err;
+    }
+
+    let released = false;
+    let renewTimer = null;
+    const releaseLock = () => {
+      if (released) return;
+      released = true;
+      if (renewTimer) { clearTimeout(renewTimer); renewTimer = null; }
+      try {
+        const cur = JSON.parse(localStorage.getItem(GIST_LOCK_KEY) || 'null');
+        if (cur && cur.owner === owner) localStorage.removeItem(GIST_LOCK_KEY);
+      } catch {}
+    };
+
+    const scheduleRenew = () => {
+      if (released) return;
+      renewTimer = setTimeout(() => {
+        if (released) return;
+        try {
+          const cur = JSON.parse(localStorage.getItem(GIST_LOCK_KEY) || 'null');
+          if (cur && cur.owner === owner) {
+            cur.expiresAt = Date.now() + leaseMs;
+            localStorage.setItem(GIST_LOCK_KEY, JSON.stringify(cur));
+          }
+        } catch {}
+        scheduleRenew();
+      }, renewMs);
+    };
+    scheduleRenew();
+
+    const stopRenewOnly = () => {
+      // Do NOT delete GIST_LOCK_KEY on beforeunload/pagehide while a keepalive PATCH may still be in flight.
+      // Only stop renewing the heartbeat so the short 4s lease expires naturally if the tab dies,
+      // preventing another tab from overtaking a late-arriving keepalive PATCH.
+      if (renewTimer) { clearTimeout(renewTimer); renewTimer = null; }
+    };
+
+    const hasWinEvents = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+    if (hasWinEvents) {
+      window.addEventListener('pagehide', stopRenewOnly);
+      window.addEventListener('beforeunload', stopRenewOnly);
+    }
+
+    try {
+      return await fn();
+    } finally {
+      if (hasWinEvents && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('pagehide', stopRenewOnly);
+        window.removeEventListener('beforeunload', stopRenewOnly);
+      }
+      releaseLock();
+    }
+  }
+
+  async function syncGistPush(silent = true) {
+    const gistId = (settings.gistId || '').trim();
+    const token = (settings.gistToken || '').trim();
+    if (!gistId || !token) {
+      if (!silent) showToast('Nhập đủ Gist ID và Token');
+      return;
+    }
+    clearTimeout(gistPushTimer);
+    gistPushGen++;
+    try { localStorage.setItem(GIST_PENDING_KEY, '1'); } catch {}
+
+    if (gistPushInFlight) {
+      gistPushQueued = true;
+      return;
+    }
+    gistPushInFlight = true;
+    try {
+      await withGistPushLock(() => runSerializedGistPush(gistId, token, silent));
+    } catch (err) {
+      try { localStorage.setItem(GIST_PENDING_KEY, '1'); } catch {}
+      if (err?.lockBusy) scheduleGistPush(2500);
+      if (!silent) showToast(`Lỗi đẩy Gist: ${err.message}`, 4000);
+    } finally {
+      gistPushInFlight = false;
+    }
+  }
+
+  async function syncGistPull(silent = true) {
+    const gistId = (settings.gistId || '').trim();
+    const token = (settings.gistToken || '').trim();
+    if (!gistId || !token) {
+      if (!silent) showToast('Nhập đủ Gist ID và Token');
+      return;
+    }
+    try {
+      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
+        cache: 'no-store'
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const gist = await res.json();
+      const remoteDocs = await extractGistDocsStrict(gist);
+      if (!remoteDocs.length) return;
+      const remote = mergeGistPayloads(remoteDocs);
+      const remoteUpdated = Number(remote.updatedAt || 0);
+      const isRemoteNewer = !silent || remoteUpdated > (settings.lastProgressAt || 0);
+
+      if (isRemoteNewer && remote.lastNovelId && remote.lastChapterId) {
+        settings.lastNovelId = remote.lastNovelId;
+        settings.lastChapterId = remote.lastChapterId;
+        settings.lastProgressAt = Math.max(settings.lastProgressAt || 0, remoteUpdated);
+        saveSettings();
+      }
+      if (isRemoteNewer && remote.lastListenNovelId && remote.lastListenChapterId) {
+        settings.lastListenNovelId = remote.lastListenNovelId;
+        settings.lastListenChapterId = remote.lastListenChapterId;
+        saveSettings();
+      }
+      if (remote.progressEntries) {
+        let lsMap = {};
+        try { lsMap = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}'); } catch {}
+        for (const [k, val] of Object.entries(remote.progressEntries)) {
+          if (k.startsWith('read:')) {
+            const pct = typeof val === 'number' ? val : val?.scrollPercent;
+            const rTs = typeof val === 'object' && val !== null ? Number(val.ts || 0) : remoteUpdated;
+            if (!isValidReadPercent(pct) || !Number.isFinite(rTs) || rTs <= 0) continue;
+            const cur = await dbGet('user_state', k);
+            const lsTs = Number(lsMap[k.slice(5)]?.ts || 0);
+            const maxLocalTs = Math.max(Number(cur?.ts || 0), lsTs);
+            if (rTs > maxLocalTs) {
+              const [, nid, cid] = k.split(':');
+              if (nid && cid) saveReadProgress(nid, cid, pct, true, rTs);
+            }
+          } else if (k.startsWith('listen:') && val && typeof val === 'object') {
+            const rTs = Number(val.ts || 0);
+            if (!isValidListenSeconds(val.seconds) || !Number.isFinite(rTs) || rTs <= 0) continue;
+            const cur = await dbGet('user_state', k);
+            const lsTs = Number(lsMap[k]?.ts || 0);
+            const maxLocalTs = Math.max(Number(cur?.ts || 0), lsTs);
+            if (rTs > maxLocalTs) {
+              const parts = k.split(':');
+              if (parts.length >= 4) saveListenPosition(parts[1], parts[2], parts.slice(3).join(':'), val.seconds, true, rTs);
+            }
+          }
+        }
+      }
+      for (const rn of remote.novels || []) {
+        const ln = getNovel(rn.id);
+        if (!ln) continue;
+        if (isRemoteNewer && rn.lastChapterId) ln.lastChapterId = rn.lastChapterId;
+        if (rn.category && (isRemoteNewer || (rn.updatedAt || 0) > (ln.updatedAt || 0))) ln.category = rn.category;
+        if (Array.isArray(rn.glossary)) {
+          ln.glossary = mergeGlossaryEntries(ln.glossary || [], rn.glossary, 0).merged;
+        }
+        await dbSaveNovel(ln);
+      }
+      state.novels = (await dbGetAll('novels')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      renderLibrary();
+      if (!silent) showToast('⬇️ Đã kéo tiến độ từ Gist!');
+      if (localStorage.getItem(GIST_PENDING_KEY) === '1') {
+        syncGistPush(true);
+      }
+    } catch (err) {
+      if (!silent) showToast(`Lỗi tải Gist: ${err.message}`, 4000);
+    }
+  }
+
+  // =========================================================================
+  // 4. EPUB PARSER (WITH COVER EXTRACTION + TABLE BOXES + IMAGES)
+  // =========================================================================
+  async function unzipEntries(arrayBuffer) {
+    const view = new DataView(arrayBuffer);
+    const bytes = new Uint8Array(arrayBuffer);
+    let eocdPos = -1;
+    const minPos = Math.max(0, bytes.length - 65557);
+    for (let i = bytes.length - 22; i >= minPos; i--) {
+      if (view.getUint32(i, true) === 0x06054b50) { eocdPos = i; break; }
+    }
+    if (eocdPos === -1) throw new Error('File không phải định dạng ZIP/EPUB hợp lệ');
+
+    const totalEntries = view.getUint16(eocdPos + 10, true);
+    const cdOffset = view.getUint32(eocdPos + 16, true);
+    const decoder = new TextDecoder('utf-8');
+    const entries = new Map();
+    let pos = cdOffset;
+    for (let i = 0; i < totalEntries; i++) {
+      if (view.getUint32(pos, true) !== 0x02014b50) break;
+      const method = view.getUint16(pos + 10, true);
+      const compSize = view.getUint32(pos + 20, true);
+      const nameLen = view.getUint16(pos + 28, true);
+      const extraLen = view.getUint16(pos + 30, true);
+      const commentLen = view.getUint16(pos + 32, true);
+      const localOffset = view.getUint32(pos + 42, true);
+      const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+      entries.set(name, { method, compSize, localOffset });
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
+
+    async function readBytes(name) {
+      const entry = entries.get(name);
+      if (!entry) return null;
+      const lNameLen = view.getUint16(entry.localOffset + 26, true);
+      const lExtraLen = view.getUint16(entry.localOffset + 28, true);
+      const dataStart = entry.localOffset + 30 + lNameLen + lExtraLen;
+      const slice = bytes.subarray(dataStart, dataStart + entry.compSize);
+      if (entry.method === 0) return slice;
+      if (entry.method === 8) {
+        const ds = new DecompressionStream('deflate-raw');
+        const stream = new Blob([slice]).stream().pipeThrough(ds);
+        return new Uint8Array(await new Response(stream).arrayBuffer());
+      }
+      throw new Error(`Không hỗ trợ nén (${entry.method})`);
+    }
+    async function readText(name) {
+      const raw = await readBytes(name);
+      return raw ? decoder.decode(raw) : null;
+    }
+    return { names: Array.from(entries.keys()), readText, readBytes };
+  }
+
+  function normalizeZipPath(baseDir, relHref) {
+    const cleanHref = decodeURIComponent(relHref.split('#')[0]);
+    const combined = baseDir ? `${baseDir}/${cleanHref}` : cleanHref;
+    const parts = [];
+    for (const seg of combined.split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') parts.pop();
+      else parts.push(seg);
+    }
+    return parts.join('/');
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.readAsDataURL(blob);
+    });
+  }
+
+  async function parseEpubFile(file) {
+    const buf = await file.arrayBuffer();
+    const zip = await unzipEntries(buf);
+    const parser = new DOMParser();
+
+    let bookTitle = file.name.replace(/\.epub$/i, '');
+    let spinePaths = [];
+    let coverPath = '';
+
+    const containerXml = await zip.readText('META-INF/container.xml');
+    if (containerXml) {
+      const cDoc = parser.parseFromString(containerXml, 'application/xml');
+      const opfPath = cDoc.querySelector('rootfile')?.getAttribute('full-path');
+      if (opfPath) {
+        const opfXml = await zip.readText(opfPath);
+        if (opfXml) {
+          const opfDoc = parser.parseFromString(opfXml, 'application/xml');
+          const titleNode = opfDoc.querySelector('title');
+          if (titleNode?.textContent?.trim()) bookTitle = titleNode.textContent.trim();
+
+          const opfDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
+          const manifest = new Map();
+          opfDoc.querySelectorAll('manifest > item').forEach((item) => {
+            const id = item.getAttribute('id');
+            const href = item.getAttribute('href');
+            const props = item.getAttribute('properties') || '';
+            if (id && href) {
+              const norm = normalizeZipPath(opfDir, href);
+              manifest.set(id, norm);
+              if (!coverPath && (props.includes('cover-image') || /cover/i.test(id)) && /\.(jpg|jpeg|png|webp)$/i.test(norm)) {
+                coverPath = norm;
+              }
+            }
+          });
+          opfDoc.querySelectorAll('spine > itemref').forEach((ref) => {
+            const target = manifest.get(ref.getAttribute('idref'));
+            if (target) spinePaths.push(target);
+          });
+        }
+      }
+    }
+
+    if (!coverPath) {
+      coverPath = zip.names.find((n) => /cover.*\.(jpg|jpeg|png|webp)$/i.test(n)) || '';
+    }
+    let coverDataUrl = '';
+    if (coverPath) {
+      const cBytes = await zip.readBytes(coverPath);
+      if (cBytes?.length) {
+        const ext = coverPath.split('.').pop().toLowerCase();
+        const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+        coverDataUrl = await blobToDataUrl(new Blob([cBytes], { type: mime }));
+      }
+    }
+
+    if (spinePaths.length === 0) {
+      spinePaths = zip.names.filter((n) => /\.(xhtml|html|htm)$/i.test(n)).sort();
+    }
+
+    const epubId = uid();
+    const imgCache = new Map();
+    const chapters = [];
+    let idx = 1;
+    for (const path of spinePaths) {
+      const htmlText = await zip.readText(path);
+      if (!htmlText) continue;
+      const doc = parser.parseFromString(htmlText, 'text/html');
+      doc.querySelectorAll('script, style, nav').forEach((el) => el.remove());
+
+      const baseDir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+      for (const imgEl of Array.from(doc.querySelectorAll('img, image'))) {
+        const src = imgEl.getAttribute('src') || imgEl.getAttribute('xlink:href') || imgEl.getAttribute('href');
+        if (!src) continue;
+        const zipImgPath = normalizeZipPath(baseDir, src);
+        let mediaKey = imgCache.get(zipImgPath);
+        if (!mediaKey) {
+          const imgBytes = await zip.readBytes(zipImgPath);
+          if (imgBytes?.length) {
+            mediaKey = `${epubId}:${zipImgPath}`;
+            const ext = zipImgPath.split('.').pop().toLowerCase();
+            const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
+            await dbPut('epub_images', { key: mediaKey, blob: new Blob([imgBytes], { type: mime }) });
+            imgCache.set(zipImgPath, mediaKey);
+          }
+        }
+        if (mediaKey) imgEl.replaceWith(doc.createTextNode(`\n[[IMG:${mediaKey}]]\n`));
+      }
+
+      const headingEl = doc.querySelector('h1, h2, h3');
+      const heading = headingEl ? headingEl.textContent.trim() : '';
+      const target = doc.body || doc.documentElement;
+      target.querySelectorAll('table').forEach((tbl) => {
+        const rows = Array.from(tbl.querySelectorAll('tr, p')).map((el) => el.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
+        const uniq = [];
+        for (const r of rows) if (!uniq.includes(r)) uniq.push(r);
+        if (uniq.length) tbl.replaceWith(doc.createTextNode('\n\n' + uniq.map((l) => `> ${l}`).join('\n') + '\n\n'));
+      });
+      target.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+      target.querySelectorAll('p, div, h1, h2, h3, li').forEach((el) => el.append('\n'));
+
+      let body = (target.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      if (body.length < 250 && !body.includes('[[IMG:')) continue;
+      const chapTitle = heading || `Chương ${idx}`;
+      const lower = chapTitle.toLowerCase();
+      if (['table of contents', 'contents', 'mục lục', 'cover', bookTitle.toLowerCase()].includes(lower)) continue;
+      if (body.startsWith(chapTitle)) body = body.slice(chapTitle.length).trim();
+      chapters.push({ title: chapTitle, raw: body });
+      idx++;
+    }
+
+    return { title: bookTitle, cover: coverDataUrl, chapters };
+  }
+
+  function splitChapters(rawText, fallbackTitle) {
+    const text = rawText.replace(/\r\n/g, '\n').trim();
+    if (!text) return [];
+    const regex = /^[ \t]*(?:(?:Quyển|Q\.?)\s*\d+\s*[-–—:.]?\s*)?(?:Chương|Hồi|Tiết|Chapter|Ch\.?)\s*\d+[^\n]*|^[ \t]*第\s*[0-9零一二三四五六七八九十百千]+\s*[章节回][^\n]*/gim;
+    const matches = [];
+    let m;
+    while ((m = regex.exec(text)) !== null) {
+      const h = m[0].trim();
+      if ((m.index === 0 || text[m.index - 1] === '\n') && h.length <= 120) matches.push({ index: m.index, title: h });
+    }
+    if (matches.length === 0) return [{ title: fallbackTitle || '', raw: text }];
+    const out = [];
+    for (let i = 0; i < matches.length; i++) {
+      const start = matches[i].index;
+      const end = i + 1 < matches.length ? matches[i + 1].index : text.length;
+      const chunk = text.slice(start, end).trim();
+      const nl = chunk.indexOf('\n');
+      out.push({ title: matches[i].title, raw: nl !== -1 ? chunk.slice(nl + 1).trim() : chunk });
+    }
+    return out;
+  }
+
+  // =========================================================================
+  // 5. GEMINI TEXT TRANSLATION (EXPLICIT USER ACTION + 401/403 PAUSE)
+  // =========================================================================
+  function buildSystemPrompt(novel) {
+    const genreRule = GENRE_PROMPTS[novel.genre] || GENRE_PROMPTS['tien-hiep'];
+    const dedupGloss = mergeGlossaryEntries(novel.glossary || [], [], 0).merged.filter((g) => !g.deleted && g.dst);
+    const gBlock = dedupGloss.length
+      ? `\n\nBẮT BUỘC tuân thủ từ điển tên riêng sau:\n${dedupGloss.map((g) => `- "${g.src}" => "${g.dst}"`).join('\n')}`
+      : '';
+    return `Bạn là biên tập viên tiểu thuyết mạng chuyên nghiệp.\nNhiệm vụ: Dịch / biên tập đoạn truyện dưới đây sang tiếng Việt mượt mà, tự nhiên, giữ nguyên tình tiết, không tóm tắt.\n1. ${genreRule}\n2. Chia đoạn rõ ràng.\n3. Chỉ trả về nội dung truyện.${gBlock}`;
+  }
+
+  async function callGeminiText(sysPrompt, userText) {
+    if (!settings.apiKey) throw new Error('Chưa có Gemini API Key trong Cài đặt.');
+    const model = settings.model || 'gemini-3.5-flash-lite';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userText }] }],
+        generationConfig: { temperature: 0.35 }
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data?.error?.message || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    const cand = data?.candidates?.[0];
+    const finishReason = cand?.finishReason;
+    if (finishReason && finishReason !== 'STOP') {
+      throw new Error(`Gemini dừng giữa chừng (${finishReason}) — đã hủy để bảo vệ bản dịch cũ.`);
+    }
+    const out = cand?.content?.parts?.[0]?.text;
+    if (!out) throw new Error('Gemini không trả về văn bản.');
+    return out.trim();
+  }
+
+  async function translateChapter(novel, chapter) {
+    const sysPrompt = buildSystemPrompt(novel);
+    const chapters = novel.chapters || [];
+    const idx = chapters.findIndex((c) => c.id === chapter.id);
+    let contextPrefix = '';
+    if (idx > 0) {
+      const prev = chapters[idx - 1];
+      const tail = (prev?.translated || prev?.raw || '').trim().slice(-500).trim();
+      if (tail) contextPrefix = `[Ngữ cảnh cuối chương trước — KHÔNG dịch lại]:\n${tail}\n\n[Nội dung cần dịch]:\n`;
+    }
+
+    const paras = chapter.raw.split(/\n+/);
+    const chunks = [];
+    let cur = '';
+    for (const p of paras) {
+      if (cur.length + p.length + 1 > 25000 && cur) { chunks.push(cur.trim()); cur = p; }
+      else cur += (cur ? '\n' : '') + p;
+    }
+    if (cur.trim()) chunks.push(cur.trim());
+
+    const parts = [];
+    for (let i = 0; i < chunks.length; i++) {
+      parts.push(await callGeminiText(sysPrompt, i === 0 && contextPrefix ? `${contextPrefix}${chunks[i]}` : chunks[i]));
+    }
+    let full = parts.join('\n\n').trim();
+    const lines = full.split('\n');
+    let nextTitle = chapter.title;
+    let nextBody = full;
+    if (lines.length) {
+      const first = lines[0].replace(/^[#*\s]+|[*\s]+$/g, '').trim();
+      if (/^(?:Chương|Hồi|Chapter)\s*\d+/i.test(first) && first.length <= 120) {
+        nextTitle = first;
+        nextBody = lines.slice(1).join('\n').trimStart();
+      }
+    }
+    const rawLen = (chapter.raw || '').trim().length;
+    if (!nextBody || (rawLen > 200 && nextBody.length < rawLen * 0.25)) {
+      throw new Error('Bản dịch trả về rỗng hoặc bị cắt ngang — giữ nguyên bản dịch cũ.');
+    }
+    chapter.title = nextTitle;
+    chapter.translated = nextBody;
+    chapter.translatedAt = Date.now();
+    chapter.localEdited = true;
+    await dbSaveNovel(novel);
+  }
+
+  async function maybePreTranslateNextChapter() {
+    if (!settings.preTranslateNext || !settings.apiKey || state.batchRunning || state.preTranslateBlocked) return;
+    if (!$('view-reader').classList.contains('active')) return;
+    const novel = getNovel(state.currentNovelId);
+    if (!novel) return;
+    const idx = novel.chapters.findIndex((c) => c.id === state.currentChapterId);
+    if (idx < 0 || idx >= novel.chapters.length - 1) return;
+    const nextChap = novel.chapters[idx + 1];
+    if (!nextChap || nextChap.translated || state.preTranslatingId === nextChap.id) return;
+
+    state.preTranslatingId = nextChap.id;
+    try {
+      await translateChapter(novel, nextChap);
+      showToast(`⚡ Đã dịch sẵn chương sau: ${nextChap.title}`, 2200);
+    } catch (err) {
+      if (err?.status === 401 || err?.status === 403) {
+        state.preTranslateBlocked = true;
+        showToast('Dịch ngầm tạm dừng (lỗi khóa API 401/403)', 3500);
+      }
+    } finally {
+      if (state.preTranslatingId === nextChap.id) state.preTranslatingId = null;
+    }
+  }
+
+  // =========================================================================
+  // 6. PERSISTENT MINI-PLAYER (ĐIỀM ĐẠM + OPTIONAL GEMINI WITH CAP)
+  // =========================================================================
+  function getTodayKey() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function checkAndConsumeGeminiTTSQuota() {
+    const today = getTodayKey();
+    if (settings.geminiTtsDate !== today) {
+      settings.geminiTtsDate = today;
+      settings.geminiTtsCount = 0;
+    }
+    const limit = Number(settings.geminiTtsDailyLimit ?? 0);
+    if (limit <= 0) {
+      throw new Error('Giới hạn Gemini TTS đang đặt là 0 lượt/ngày (chỉ phát đoạn đã lưu).');
+    }
+    if (settings.geminiTtsCount >= limit) {
+      throw new Error(`Đã đạt giới hạn ${limit} lượt Gemini TTS hôm nay.`);
+    }
+    settings.geminiTtsCount++;
+    saveSettings();
+  }
+
+  function setPlayerStatus(text, isReady = false) {
+    const el = $('mp-status-text');
+    el.textContent = text;
+    el.classList.toggle('is-ready', Boolean(isReady));
+  }
+
+  function updateMediaSession(isPlaying) {
+    if (!('mediaSession' in navigator)) return;
+    const novel = getNovel(state.player.novelId);
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: state.player.chapterTitle || 'Truyện AI',
+        artist: novel ? novel.title : 'Điềm Đạm · Nam ấm'
+      });
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+      navigator.mediaSession.setActionHandler('play', () => { stopLocalPreview(); state.player.track?.play(); });
+      navigator.mediaSession.setActionHandler('pause', () => state.player.track?.pause());
+      navigator.mediaSession.setActionHandler('seekbackward', () => state.player.track?.seek((state.player.audio.currentTime || 0) - 15));
+      navigator.mediaSession.setActionHandler('seekforward', () => state.player.track?.seek((state.player.audio.currentTime || 0) + 15));
+      navigator.mediaSession.setActionHandler('previoustrack', () => switchPlayerChapter(-1));
+      navigator.mediaSession.setActionHandler('nexttrack', () => switchPlayerChapter(1));
+    } catch {}
+  }
+
+  let preGenToken = 0;
+  let preGenActive = false;
+  let userManualScrollAt = 0;
+
+  function cancelPreGenAudio() {
+    preGenToken++;
+    preGenActive = false;
+  }
+
+  const VOICE_CHUNK_CONFIG = {
+    'diem-dam': { maxChars: 340, firstMaxChars: 140 },
+    gemini: { maxChars: 2200, firstMaxChars: 2200 }
+  };
+
+  async function resolveChunksForVoice(nodes, voice) {
+    if (voice === 'diem-dam') {
+      const cfg = VOICE_CHUNK_CONFIG['diem-dam'];
+      return Speech.group(nodes, cfg.maxChars, cfg.firstMaxChars);
+    }
+    // For Gemini voices: default to legacy (2200/2200) to preserve all existing cached audio,
+    // and also recognize chapters cached with Round 15's (2200/140) split so zero paid calls are wasted.
+    const legacyChunks = Speech.group(nodes, VOICE_CHUNK_CONFIG.gemini.maxChars, VOICE_CHUNK_CONFIG.gemini.firstMaxChars);
+    if (!voice.startsWith('ai:') || !legacyChunks.length) return legacyChunks;
+    const countUncached = async (list) => {
+      let miss = 0;
+      for (const seg of list) {
+        const k = `${voice}:${Speech.fingerprint(seg.text)}`;
+        if (!(await dbGet('tts_audio', k))) miss++;
+      }
+      return miss;
+    };
+    const legacyMiss = await countUncached(legacyChunks);
+    if (legacyMiss === 0) return legacyChunks;
+    const r15Chunks = Speech.group(nodes, 2200, 140);
+    const r15Miss = await countUncached(r15Chunks);
+    return r15Miss < legacyMiss ? r15Chunks : legacyChunks;
+  }
+
+  async function maybePreGenerateNextAudio(novelId, chapterId, voice) {
+    if (!settings.preGenerateNext || voice !== 'diem-dam' || preGenActive || state.sleepTimer.mode === 'chapter') return;
+    const novel = getNovel(novelId);
+    if (!novel) return;
+    const idx = novel.chapters.findIndex((c) => c.id === chapterId);
+    if (idx < 0 || idx >= novel.chapters.length - 1) return;
+    const nextChap = novel.chapters[idx + 1];
+    const rawBody = nextChap?.translated || nextChap?.raw || '';
+    if (!rawBody.trim()) return;
+    const tempWrap = document.createElement('div');
+    tempWrap.innerHTML = renderFormattedParagraphs(rawBody.split(/\n+/).map((p) => p.trim()).filter(Boolean));
+    const chunks = await resolveChunksForVoice(Array.from(tempWrap.querySelectorAll('p, .quote-line')), voice);
+    if (!chunks.length) return;
+    const myToken = ++preGenToken;
+    preGenActive = true;
+    // Reuse the single warm LocalVoice worker (never spawns a 2nd ONNX worker!)
+    const worker = Speech.acquireLocalVoice(() => {});
+    try {
+      for (const seg of chunks) {
+        if (preGenToken !== myToken || !settings.preGenerateNext) break;
+        const k = `${voice}:${Speech.fingerprint(seg.text)}`;
+        if (await dbGet('tts_audio', k)) continue;
+        if (preGenToken !== myToken || !settings.preGenerateNext) break;
+        const data = await worker.read(seg.text, () => {});
+        if (preGenToken !== myToken) break;
+        await dbPut('tts_audio', { key: k, body: data.body, rate: data.rate, size: data.body?.size || 0, ts: Date.now() });
+      }
+      await pruneAudioCache(false);
+    } catch {} finally {
+      if (preGenToken === myToken) preGenActive = false;
+    }
+  }
+
+  let localPreview = null;
+  let previewGeneration = 0;
+  let previewVoice = null;
+  let previewUtterance = null;
+  function stopLocalPreview() {
+    ++previewGeneration;
+    if (previewVoice) {
+      previewVoice.cancel();
+      previewVoice = null;
+    }
+    if (previewUtterance) {
+      previewUtterance = null;
+      window.speechSynthesis?.cancel();
+    }
+    const old = localPreview;
+    localPreview = null;
+    if (!old) return;
+    old.audio.onended = old.audio.onerror = null;
+    old.audio.pause();
+    URL.revokeObjectURL(old.url);
+  }
+
+  function stopAndDisposePlayer(hideBar = true) {
+    stopLocalPreview();
+    cancelPreGenAudio();
+    if (state.player.track) {
+      if (state.player.novelId && state.player.chapterId && !state.player.track.isSystem && state.player.track.shown > 0 && !state.player.track.startOffsetActive) {
+        saveListenPosition(state.player.novelId, state.player.chapterId, state.player.voice, state.player.audio?.currentTime || 0, true);
+      }
+      state.player.track.close();
+      state.player.track = null;
+    }
+    clearTTSHighlight();
+    $('mp-btn-stop-build').classList.add('hidden');
+    $('mp-btn-playpause').textContent = '▶ Nghe';
+    $('mp-metrics-text').textContent = '';
+    if (!state.autoScroll.active) releaseWakeLock();
+    if (hideBar) {
+      $('mini-player').classList.add('hidden');
+      Speech.disposeLocalVoice();
+    } else if (state.player.voice === 'diem-dam' || settings.ttsVoice === 'diem-dam') {
+      // Preempt any lingering sample or pre-gen job so new chapter playback always takes priority
+      Speech.acquireLocalVoice().cancel();
+    }
+  }
+
+  function createSystemVoiceTrack(nodes, startIdx, novelId, chapterId, isSameInReader, onDone) {
+    let idx = Math.max(0, Math.min(startIdx, nodes.length - 1));
+    let stopped = false;
+    let paused = false;
+    let token = 0;
+
+    const pickViVoice = () => {
+      const voices = window.speechSynthesis?.getVoices?.() || [];
+      return voices.find((v) => /vi[-_]?vn/i.test(v.lang)) || voices.find((v) => /^vi/i.test(v.lang)) || null;
+    };
+
+    const speakCurrent = () => {
+      if (stopped || paused) return;
+      if (!('speechSynthesis' in window)) {
+        setPlayerStatus('Trình duyệt không hỗ trợ giọng máy', false);
+        return;
+      }
+      if (idx >= nodes.length) {
+        onDone();
+        return;
+      }
+      const node = nodes[idx];
+      const text = Speech.clean(node?.textContent || '');
+      if (!text) {
+        idx++;
+        speakCurrent();
+        return;
+      }
+      if (isSameInReader && node) {
+        clearTTSHighlight();
+        node.classList.add('tts-active');
+        if (Date.now() - userManualScrollAt > 4000) {
+          node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+      saveListenPosition(novelId, chapterId, 'system', idx);
+      setPlayerStatus(`🔊 Giọng máy • đoạn ${idx + 1}/${nodes.length}`, true);
+      $('mp-btn-playpause').textContent = '⏸ Dừng';
+
+      const myToken = ++token;
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(text);
+      const viVoice = pickViVoice();
+      if (viVoice) utt.voice = viVoice;
+      utt.lang = viVoice?.lang || 'vi-VN';
+      utt.rate = settings.ttsRate || 1.0;
+      utt.onend = () => {
+        if (stopped || paused || myToken !== token) return;
+        idx++;
+        speakCurrent();
+      };
+      utt.onerror = () => {
+        if (stopped || paused || myToken !== token) return;
+        idx++;
+        speakCurrent();
+      };
+      window.speechSynthesis.speak(utt);
+    };
+
+    return {
+      isSystem: true,
+      get paused() { return paused; },
+      needsTap: false,
+      play() {
+        paused = false;
+        requestWakeLock();
+        speakCurrent();
+      },
+      pause() {
+        paused = true;
+        token++;
+        window.speechSynthesis?.cancel();
+        $('mp-btn-playpause').textContent = '▶ Nghe';
+        setPlayerStatus('Đã tạm dừng giọng máy', false);
+        if (!state.autoScroll.active) releaseWakeLock();
+      },
+      step(delta) {
+        idx = Math.max(0, Math.min(nodes.length - 1, idx + delta));
+        if (!paused) speakCurrent();
+      },
+      seek() {},
+      close() {
+        stopped = true;
+        token++;
+        window.speechSynthesis?.cancel();
+      }
+    };
+  }
+
+  async function startListening(novelId, chapterId, startParaIdx = null) {
+    const novel = getNovel(novelId);
+    const chap = getChapter(novel, chapterId);
+    if (!novel || !chap) return;
+
+    // Cancel any existing worker/track first so old audio never overlaps!
+    stopAndDisposePlayer(false);
+
+    const voice = settings.ttsVoice || 'system';
+    const rawBody = chap.translated || chap.raw || '';
+    const tempWrap = document.createElement('div');
+    const paras = rawBody.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+    tempWrap.innerHTML = renderFormattedParagraphs(paras);
+
+    // If we're currently viewing this exact chapter in Reader, use live DOM nodes for highlight/scroll
+    const isSameInReader = $('view-reader').classList.contains('active') &&
+      state.currentNovelId === novelId &&
+      state.currentChapterId === chapterId;
+
+    const nodes = isSameInReader
+      ? Array.from(document.querySelectorAll('#reader-body p, #reader-body .quote-line'))
+      : Array.from(tempWrap.querySelectorAll('p, .quote-line'));
+
+    const chunks = await resolveChunksForVoice(nodes, voice);
+    if (chunks.length === 0) {
+      showToast('Chương không có nội dung chữ để đọc.');
+      return;
+    }
+
+    // If Gemini secondary voice is selected, check daily cap & confirm before creating uncached chapter
+    if (voice.startsWith('ai:')) {
+      const limit = Number(settings.geminiTtsDailyLimit ?? 0);
+      let uncachedCount = 0;
+      for (const seg of chunks) {
+        const k = `${voice}:${Speech.fingerprint(seg.text)}`;
+        if (!(await dbGet('tts_audio', k))) uncachedCount++;
+      }
+      if (uncachedCount > 0) {
+        if (limit <= 0) {
+          showToast('Đang khóa tạo giọng Gemini (giới hạn = 0). Chỉ phát đoạn đã lưu hoặc dùng Điềm Đạm.', 4000);
+          return;
+        }
+        const ok = confirm(`Giọng Gemini sẽ dùng tối đa ~${uncachedCount} lượt API cho phần chưa lưu của chương này (hạn mức ngày: ${limit}). Tiếp tục?`);
+        if (!ok) return;
+      }
+    }
+
+    settings.lastListenNovelId = novelId;
+    settings.lastListenChapterId = chapterId;
+    saveSettings();
+
+    state.player.novelId = novelId;
+    state.player.chapterId = chapterId;
+    state.player.chapterTitle = chap.title;
+    state.player.voice = voice;
+    state.player.nodes = nodes;
+    state.player.activeNode = -1;
+    state.player.ready = false;
+
+    $('mini-player').classList.remove('hidden');
+    $('mp-chapter-title').textContent = `${chap.title}`;
+    $('mp-voice-select').value = voice;
+    $('mp-rate').value = settings.ttsRate;
+    $('mp-rate-val').textContent = `${settings.ttsRate}×`;
+
+    if (voice === 'system') {
+      $('mp-btn-stop-build').classList.add('hidden');
+      $('mp-metrics-text').textContent = 'Giọng máy miễn phí • Không tải model, mát máy';
+      const savedIdx = startParaIdx !== null ? startParaIdx : await getListenPosition(novelId, chapterId, 'system');
+      const sysTrack = createSystemVoiceTrack(nodes, Math.floor(savedIdx || 0), novelId, chapterId, isSameInReader, () => {
+        if (state.sleepTimer.mode === 'chapter') {
+          stopAndDisposePlayer(false);
+          clearSleepTimer();
+          showToast('⏰ Hết chương — đã tự dừng theo hẹn giờ');
+          return;
+        }
+        const cIdx = novel.chapters.findIndex((c) => c.id === chapterId);
+        if (settings.autoNext && cIdx >= 0 && cIdx < novel.chapters.length - 1) {
+          switchPlayerChapter(1);
+        } else {
+          setPlayerStatus('Đã phát hết chương', true);
+          $('mp-btn-playpause').textContent = '▶ Nghe lại';
+        }
+      });
+      state.player.track = sysTrack;
+      sysTrack.play();
+      return;
+    }
+
+    $('mp-btn-stop-build').classList.remove('hidden');
+    setPlayerStatus('Đang chuẩn bị âm thanh…', false);
+
+    // Keep screen awake ONLY while synthesizing, release once ready!
+    requestWakeLock();
+
+    const savedSec = startParaIdx !== null ? 0 : await getListenPosition(novelId, chapterId, voice);
+    const track = new Speech.Track(state.player.audio, chunks, {
+      voice,
+      seconds: savedSec,
+      rate: () => settings.ttsRate || 1.0,
+      get: (key) => dbGet('tts_audio', key),
+      store: async (key, data) => {
+        const size = data.body?.size || 0;
+        await dbPut('tts_audio', { key, body: data.body, rate: data.rate, size, ts: Date.now() });
+      },
+      request: async (text, signal) => {
+        checkAndConsumeGeminiTTSQuota();
+        return Speech.geminiTTS(text, voice.replace(/^ai:/, ''), settings.apiKey, signal);
+      },
+      status: (msg) => setPlayerStatus(msg, false),
+      playing: (isPlaying) => {
+        $('mp-btn-playpause').textContent = isPlaying ? '⏸ Dừng' : (track.needsTap ? '▶ Tiếp tục' : '▶ Nghe');
+        if (isPlaying && track.ready) setPlayerStatus('✅ Sẵn sàng • Có thể thử khóa màn hình', true);
+        updateMediaSession(isPlaying);
+        if (!isPlaying && track.shown > 0 && !track.startOffsetActive) {
+          saveListenPosition(novelId, chapterId, voice, state.player.audio?.currentTime || 0, true);
+        }
+      },
+      progress: (t) => {
+        if (!t.ready) {
+          setPlayerStatus(`Đang tạo ${t.next}/${t.group.length} đoạn…`, false);
+        }
+      },
+      ready: (t) => {
+        state.player.ready = true;
+        $('mp-btn-stop-build').classList.add('hidden');
+        if (!state.autoScroll.active) releaseWakeLock(); // Do not keep screen on once audio is ready!
+        const sec = ((performance.now() - t.buildStartMs) / 1000).toFixed(1);
+        const mb = ((t.file?.size || 0) / (1024 * 1024)).toFixed(2);
+        const ramInfo = navigator.deviceMemory ? ` • RAM thiết bị ~${navigator.deviceMemory} GB` : '';
+        $('mp-metrics-text').textContent = `Tạo xong trong ${sec}s • WAV ${mb} MB${ramInfo}`;
+        setPlayerStatus('✅ Sẵn sàng • Có thể thử khóa màn hình', true);
+        pruneAudioCache(false);
+        maybePreGenerateNextAudio(novelId, chapterId, voice);
+      },
+      tick: (cur) => {
+        if (!cur) return;
+        if (track.shown > 0 && !track.startOffsetActive) {
+          saveListenPosition(novelId, chapterId, voice, cur.clock);
+        }
+        if (isSameInReader && state.player.activeNode !== cur.node) {
+          state.player.activeNode = cur.node;
+          const node = state.player.nodes[cur.node];
+          if (node) {
+            clearTTSHighlight();
+            node.classList.add('tts-active');
+            if (Date.now() - userManualScrollAt > 4000) {
+              node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }
+        }
+      },
+      done: () => {
+        if (state.sleepTimer.mode === 'chapter') {
+          stopAndDisposePlayer(false);
+          clearSleepTimer();
+          showToast('⏰ Hết chương — đã tự dừng theo hẹn giờ');
+          return;
+        }
+        const idx = novel.chapters.findIndex((c) => c.id === chapterId);
+        if (settings.autoNext && idx >= 0 && idx < novel.chapters.length - 1) {
+          switchPlayerChapter(1);
+        } else {
+          setPlayerStatus('Đã phát hết chương', true);
+          $('mp-btn-playpause').textContent = '▶ Nghe lại';
+        }
+      },
+      error: (err) => {
+        $('mp-btn-stop-build').classList.add('hidden');
+        if (!state.autoScroll.active) releaseWakeLock();
+        setPlayerStatus(`Lỗi: ${err.message}`, false);
+        showToast(err.message, 4000);
+      }
+    });
+
+    state.player.track = track;
+    if (startParaIdx !== null) {
+      const targetChunkIdx = chunks.findIndex((c) => c.offsets?.some((o) => o.node === startParaIdx));
+      if (targetChunkIdx > 0) {
+        track.next = targetChunkIdx;
+        track.startOffsetActive = true;
+      }
+    }
+    track.build();
+  }
+
+  function switchPlayerChapter(delta) {
+    const novel = getNovel(state.player.novelId);
+    if (!novel) return;
+    const idx = novel.chapters.findIndex((c) => c.id === state.player.chapterId);
+    const nextIdx = idx + delta;
+    if (nextIdx >= 0 && nextIdx < novel.chapters.length) {
+      const nextChap = novel.chapters[nextIdx];
+      if ($('view-reader').classList.contains('active') && state.currentNovelId === novel.id) {
+        openReader(novel.id, nextChap.id, { startFromTop: true });
+      }
+      startListening(novel.id, nextChap.id);
+    }
+  }
+
+  // =========================================================================
+  // 7. BOOKSHELF, DETAIL, BOOKMARKS, SEARCH, TRASH, READER RENDER
+  // =========================================================================
+  function renderLibrary() {
+    $('api-warning').classList.toggle('hidden', Boolean(settings.apiKey) || Boolean(settings.dismissApiWarning));
+
+    const lastNovel = getNovel(settings.lastNovelId);
+    const lastChap = lastNovel ? getChapter(lastNovel, settings.lastChapterId) : null;
+    if (lastNovel && lastChap) {
+      $('resume-banner').classList.remove('hidden');
+      $('resume-novel-title').textContent = lastNovel.title;
+      $('resume-chapter-title').textContent = lastChap.title;
+    } else {
+      $('resume-banner').classList.add('hidden');
+    }
+
+    const filtered = state.novels.filter((n) => state.shelfFilter === 'all' || (n.category || 'reading') === state.shelfFilter);
+    $('novel-count').textContent = filtered.length;
+    const listEl = $('novel-list');
+    listEl.innerHTML = '';
+
+    if (filtered.length === 0) {
+      $('empty-library').classList.remove('hidden');
+      return;
+    }
+    $('empty-library').classList.add('hidden');
+
+    for (const novel of filtered) {
+      const chaps = novel.chapters || [];
+      const total = chaps.length;
+      const transCount = chaps.filter((c) => Boolean(c.translated)).length;
+      const rIdx = novel.lastChapterId ? chaps.findIndex((c) => c.id === novel.lastChapterId) : -1;
+      const rChap = rIdx >= 0 ? chaps[rIdx] : null;
+      const pct = total > 0 && rIdx >= 0 ? Math.round(((rIdx + 1) / total) * 100) : 0;
+
+      const card = document.createElement('div');
+      card.className = 'novel-card';
+      const coverHtml = novel.cover
+        ? `<img class="novel-cover" src="${escapeHtml(novel.cover)}" alt="Bìa" />`
+        : `<div class="novel-cover">${escapeHtml((novel.title || 'T')[0].toUpperCase())}</div>`;
+
+      card.innerHTML = `
+        ${coverHtml}
+        <div style="min-width:0; flex:1;">
+          <div class="novel-card-title truncate">${escapeHtml(novel.title)}</div>
+          <div class="novel-card-meta">
+            ${total} chương • Dịch ${transCount}/${total}
+            ${rChap ? ` • <b>${escapeHtml(rChap.title)}</b> (${pct}%)` : ''}
+          </div>
+          ${pct > 0 ? `<div class="novel-progress-track"><div class="novel-progress-fill" style="width:${pct}%"></div></div>` : ''}
+        </div>
+        <span class="muted">›</span>
+      `;
+      card.addEventListener('click', () => openNovelDetail(novel.id));
+      listEl.appendChild(card);
+    }
+  }
+
+  function openNovelDetail(novelId) {
+    state.currentNovelId = novelId;
+    const novel = getNovel(novelId);
+    if (!novel) return;
+    $('novel-detail-title').textContent = novel.title;
+    renderChaptersTab(novel);
+    renderBookmarksTab(novel);
+    renderGlossaryTab(novel);
+    switchView('view-novel');
+  }
+
+  async function renderChaptersTab(novel) {
+    sortChaptersInPlace(novel.chapters);
+    const chapters = novel.chapters || [];
+    const query = ($('chapter-search')?.value || '').trim().toLowerCase();
+    $('chapter-count').textContent = chapters.length;
+    $('btn-sort-chapters').textContent = state.chapterSortDesc ? '↕️ Mới nhất' : '↕️ Tăng dần';
+    $('btn-novel-continue').classList.toggle('hidden', !getChapter(novel, novel.lastChapterId));
+
+    const listEl = $('chapter-list');
+    listEl.innerHTML = '';
+    if (chapters.length === 0) { $('empty-chapters').classList.remove('hidden'); return; }
+    $('empty-chapters').classList.add('hidden');
+
+    const indexed = chapters.map((chap, idx) => ({ chap, idx }));
+    if (state.chapterSortDesc) indexed.reverse();
+
+    for (const { chap, idx } of indexed) {
+      if (query && !chap.title.toLowerCase().includes(query) && !String(idx + 1).includes(query)) continue;
+      const isCur = novel.lastChapterId === chap.id;
+      const pct = Math.round((await getReadProgress(novel.id, chap.id)) * 100);
+      const item = document.createElement('div');
+      item.className = `chapter-item ${isCur ? 'is-current' : ''}`;
+      item.innerHTML = `
+        <div class="chapter-title">${idx + 1}. ${escapeHtml(chap.title)}</div>
+        <div class="chapter-meta-row">
+          <div class="chapter-badges">
+            ${isCur ? `<span class="badge badge-reading">Đang đọc ${pct}%</span>` : ''}
+            ${chap.translated ? '<span class="badge badge-translated">Đã dịch</span>' : '<span class="badge badge-raw">Gốc</span>'}
+          </div>
+          <button class="icon-btn chapter-del-btn" title="Chuyển vào thùng rác">🗑️</button>
+        </div>
+      `;
+      item.addEventListener('click', (e) => {
+        if (e.target.closest('.chapter-del-btn')) return;
+        openReader(novel.id, chap.id);
+      });
+      item.querySelector('.chapter-del-btn').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Chuyển "${chap.title}" vào thùng rác?`)) return;
+        const removed = novel.chapters.splice(idx, 1)[0];
+        await dbPut('trash', { id: uid(), type: 'chapter', novelId: novel.id, title: `${novel.title} — ${removed.title}`, payload: removed, deletedAt: Date.now() });
+        state.trash = await dbGetAll('trash');
+        await dbSaveNovel(novel);
+        renderChaptersTab(novel);
+        showToast('Đã chuyển vào Thùng rác');
+      });
+      listEl.appendChild(item);
+    }
+  }
+
+  function renderBookmarksTab(novel) {
+    const list = state.bookmarks.filter((b) => b.novelId === novel.id).sort((a, b) => b.createdAt - a.createdAt);
+    $('bookmark-count').textContent = list.length;
+    const el = $('bookmark-list');
+    el.innerHTML = '';
+    $('empty-bookmarks').classList.toggle('hidden', list.length > 0);
+
+    for (const bm of list) {
+      const item = document.createElement('div');
+      item.className = 'chapter-item';
+      item.innerHTML = `
+        <div class="chapter-title">${escapeHtml(bm.chapterTitle)}</div>
+        <div class="muted small">"${escapeHtml(bm.snippet)}"</div>
+        ${bm.note ? `<div class="small" style="color:var(--accent);">📝 ${escapeHtml(bm.note)}</div>` : ''}
+        <div class="chapter-meta-row">
+          <span class="muted small">${new Date(bm.createdAt).toLocaleDateString('vi-VN')}</span>
+          <button class="icon-btn" title="Xóa">🗑️</button>
+        </div>
+      `;
+      item.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        openReader(novel.id, bm.chapterId, { jumpParaIdx: bm.paraIdx });
+      });
+      item.querySelector('button').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await dbDelete('bookmarks', bm.id);
+        state.bookmarks = await dbGetAll('bookmarks');
+        renderBookmarksTab(novel);
+      });
+      el.appendChild(item);
+    }
+  }
+
+  function renderGlossaryTab(novel) {
+    const glossary = (novel.glossary || []).filter((g) => !g.deleted && g.dst);
+    $('glossary-count').textContent = glossary.length;
+    const listEl = $('glossary-list');
+    listEl.innerHTML = '';
+    $('empty-glossary').classList.toggle('hidden', glossary.length > 0);
+    glossary.forEach((g) => {
+      const row = document.createElement('div');
+      row.className = 'glossary-item';
+      const conflictHtml = g.conflictDst
+        ? `<div class="btn-row mt-1">
+             <span class="badge badge-raw">Có cách dịch khác: ${escapeHtml(g.conflictDst)}</span>
+             <button class="btn btn-sm btn-outline btn-gloss-keep">Giữ "${escapeHtml(g.dst)}"</button>
+             <button class="btn btn-sm btn-primary btn-gloss-use">Dùng "${escapeHtml(g.conflictDst)}"</button>
+           </div>`
+        : '';
+      row.innerHTML = `
+        <div style="min-width:0; flex:1;">
+          <div><b>${escapeHtml(g.src)}</b> → ${escapeHtml(g.dst)}</div>
+          ${conflictHtml}
+        </div>
+        <button class="icon-btn btn-gloss-del">🗑️</button>
+      `;
+      row.querySelector('.btn-gloss-del').addEventListener('click', async () => {
+        const now = Math.max(Date.now(), Number(g.updatedAt || 0) + 1);
+        g.deleted = true;
+        g.deletedAt = now;
+        g.updatedAt = now;
+        g.dst = '';
+        delete g.conflictDst;
+        await dbSaveNovel(novel);
+        renderGlossaryTab(novel);
+      });
+      row.querySelector('.btn-gloss-keep')?.addEventListener('click', async () => {
+        delete g.conflictDst;
+        delete g.deleted;
+        delete g.deletedAt;
+        g.updatedAt = Math.max(Date.now(), Number(g.updatedAt || 0) + 1);
+        await dbSaveNovel(novel);
+        renderGlossaryTab(novel);
+        showToast('Đã giữ cách dịch trên máy');
+      });
+      row.querySelector('.btn-gloss-use')?.addEventListener('click', async () => {
+        g.dst = g.conflictDst;
+        delete g.conflictDst;
+        delete g.deleted;
+        delete g.deletedAt;
+        g.updatedAt = Math.max(Date.now(), Number(g.updatedAt || 0) + 1);
+        await dbSaveNovel(novel);
+        renderGlossaryTab(novel);
+        showToast('Đã cập nhật cách dịch mới');
+      });
+      listEl.appendChild(row);
+    });
+  }
+
+  // =========================================================================
+  // 8. READER VIEW, FORMATTING, SCROLL & AUTO-SCROLL
+  // =========================================================================
+  function formatInlineMarkdown(safeStr) {
+    return safeStr
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
+  }
+
+  function renderFormattedParagraphs(paragraphs) {
+    const out = [];
+    let quoteGroup = [];
+    const flushQuotes = () => {
+      if (!quoteGroup.length) return;
+      const isShortBox = quoteGroup.length <= 4 && quoteGroup.every((l) => l.length <= 70);
+      const cls = isShortBox ? 'reader-box' : 'reader-quote';
+      const inner = quoteGroup.map((line) => `<div class="quote-line">${formatInlineMarkdown(escapeHtml(line))}</div>`).join('');
+      out.push(`<blockquote class="${cls}">${inner}</blockquote>`);
+      quoteGroup = [];
+    };
+
+    for (const raw of paragraphs) {
+      const imgMatch = raw.match(/^\[\[IMG:([^\]]+)\]\]$/);
+      if (imgMatch) {
+        flushQuotes();
+        out.push(`<div class="epub-image-wrap"><img data-epub-img="${escapeHtml(imgMatch[1])}" alt="Minh họa" loading="lazy" /></div>`);
+        continue;
+      }
+      if (/^(?:[-*_~=✦•·]\s*){3,}$/.test(raw)) {
+        flushQuotes();
+        out.push('<div class="scene-break">✦ &nbsp; ✦ &nbsp; ✦</div>');
+        continue;
+      }
+      const isMdQuote = raw.startsWith('>');
+      const isBox = /^\[.+\]$/.test(raw) || /^【.+】$/.test(raw) || /^「.+」$/.test(raw);
+      if (isMdQuote || isBox) {
+        quoteGroup.push(isMdQuote ? raw.replace(/^>\s*/, '') : raw);
+      } else {
+        flushQuotes();
+        out.push(`<p>${formatInlineMarkdown(escapeHtml(raw))}</p>`);
+      }
+    }
+    flushQuotes();
+    return out.join('');
+  }
+
+  async function openReader(novelId, chapterId, opts = {}) {
+    const novel = getNovel(novelId);
+    const chap = getChapter(novel, chapterId);
+    if (!novel || !chap) return;
+
+    state.currentNovelId = novelId;
+    state.currentChapterId = chapterId;
+    state.showRawInReader = !chap.translated;
+    hideParaActions();
+
+    novel.lastChapterId = chapterId;
+    settings.lastNovelId = novelId;
+    settings.lastChapterId = chapterId;
+    settings.lastProgressAt = Date.now();
+    saveSettings();
+    dbSaveNovel(novel);
+    scheduleGistPush(3000);
+
+    renderReaderContent(novel, chap);
+    switchView('view-reader');
+    setBarsVisible(true);
+
+    const scroller = $('reader-scroll-area');
+    state.restoringScroll = true;
+    scroller.scrollTop = 0;
+    state.autoScroll.exactTop = 0;
+
+    const savedPct = await getReadProgress(novel.id, chap.id);
+    requestAnimationFrame(() => {
+      if (typeof opts.jumpParaIdx === 'number') {
+        const nodes = document.querySelectorAll('#reader-body p, #reader-body .quote-line');
+        const target = nodes[opts.jumpParaIdx];
+        if (target) target.scrollIntoView({ block: 'center' });
+      } else if (!opts.startFromTop && savedPct > 0 && savedPct < 0.98) {
+        const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+        if (maxScroll > 0) {
+          const t = Math.round(savedPct * maxScroll);
+          scroller.scrollTop = t;
+          state.autoScroll.exactTop = t;
+        }
+      }
+      updateReaderProgressUI();
+      setTimeout(() => { state.restoringScroll = false; }, 120);
+    });
+  }
+
+  function renderReaderContent(novel, chap) {
+    const idx = novel.chapters.findIndex((c) => c.id === chap.id);
+    $('reader-novel-name').textContent = novel.title;
+    $('reader-chapter-name').textContent = chap.title;
+    $('reader-heading').textContent = chap.title;
+    $('reader-chapter-index').textContent = `${idx + 1}/${novel.chapters.length}`;
+
+    const hasTrans = Boolean(chap.translated);
+    const showingTrans = hasTrans && !state.showRawInReader;
+    const text = showingTrans ? chap.translated : chap.raw;
+
+    $('reader-status-pill').classList.remove('hidden');
+    $('reader-status-pill').textContent = showingTrans
+      ? '✨ Bản dịch (chạm 🔄 để xem bản gốc)'
+      : (hasTrans ? '📄 Bản gốc (chạm 🔄 để xem bản dịch)' : '📄 Bản gốc — Bấm "✨ Biên dịch" để dịch');
+
+    $('reader-conflict-bar').classList.toggle('hidden', !chap.conflictTranslation);
+
+    const bodyEl = $('reader-body');
+    const paras = text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+    bodyEl.innerHTML = renderFormattedParagraphs(paras);
+    bodyEl.querySelectorAll('img[data-epub-img]').forEach(async (imgEl) => {
+      const rec = await dbGet('epub_images', imgEl.dataset.epubImg);
+      if (rec?.blob) imgEl.src = URL.createObjectURL(rec.blob);
+    });
+
+    $('btn-prev-chapter').disabled = idx <= 0;
+    $('btn-end-prev').disabled = idx <= 0;
+    $('btn-next-chapter').disabled = idx >= novel.chapters.length - 1;
+    $('btn-end-next').disabled = idx >= novel.chapters.length - 1;
+    $('btn-translate-current').textContent = hasTrans ? '✨ Dịch lại' : '✨ Biên dịch';
+
+    const spd = Math.min(100, Math.max(1, Number(settings.autoScrollSpeed) || 25));
+    $('autoscroll-speed').value = spd;
+    $('autoscroll-speed-val').textContent = `${spd}%`;
+  }
+
+  function hideParaActions() {
+    state.selectedParaIdx = -1;
+    document.querySelectorAll('#reader-body .para-selected').forEach((el) => el.classList.remove('para-selected'));
+    $('para-action-bar').classList.add('hidden');
+  }
+
+  function clearTTSHighlight() {
+    document.querySelectorAll('#reader-body .tts-active').forEach((el) => el.classList.remove('tts-active'));
+  }
+
+  function setBarsVisible(visible) {
+    state.barsVisible = visible;
+    $('reader-top-bar').classList.toggle('bars-hidden', !visible);
+    $('reader-bottom-bar').classList.toggle('bars-hidden', !visible);
+    updateAutoScrollPill();
+  }
+
+  function updateReaderProgressUI() {
+    const scroller = $('reader-scroll-area');
+    const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+    const pct = maxScroll > 0 ? Math.round((scroller.scrollTop / maxScroll) * 100) : 0;
+    $('reader-percent').textContent = `${pct}%`;
+    $('reader-progress-slider').value = pct;
+    $('reader-mini-progress-fill').style.width = `${pct}%`;
+  }
+
+  function saveCurrentScrollPosition(persistDB = true) {
+    if (!$('view-reader').classList.contains('active')) return;
+    if (!state.currentNovelId || !state.currentChapterId) return;
+    const scroller = $('reader-scroll-area');
+    const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+    const pct = maxScroll > 0 ? Math.min(1, Math.max(0, scroller.scrollTop / maxScroll)) : 0;
+    settings.lastProgressAt = Date.now();
+    saveReadProgress(state.currentNovelId, state.currentChapterId, pct, persistDB);
+    if (persistDB) {
+      saveSettings();
+      scheduleGistPush(8000);
+    }
+  }
+
   let noSleepVideo = null;
 
   function ensureNoSleepVideo() {
@@ -150,6 +2396,12 @@
     return v;
   }
 
+  function needsScreenAwake() {
+    const sysPlaying = Boolean(state.player.track?.isSystem && !state.player.track.paused);
+    const buildingAudio = Boolean(state.player.track && !state.player.track.isSystem && !state.player.ready);
+    return state.autoScroll.active || sysPlaying || buildingAudio;
+  }
+
   async function requestWakeLock() {
     let locked = false;
     if ('wakeLock' in navigator) {
@@ -158,7 +2410,7 @@
           state.autoScroll.wakeLock = await navigator.wakeLock.request('screen');
           state.autoScroll.wakeLock.addEventListener('release', () => {
             state.autoScroll.wakeLock = null;
-            if ((state.autoScroll.active || state.tts.active) && document.visibilityState === 'visible') {
+            if (needsScreenAwake() && document.visibilityState === 'visible') {
               setTimeout(() => requestWakeLock(), 300);
             }
           });
@@ -168,7 +2420,6 @@
         locked = false;
       }
     }
-    // Always engage silent video fallback if WakeLock API is unsupported/blocked (e.g. HTTP LAN, Cốc Cốc, Battery Saver)
     if (!locked) {
       try {
         const v = ensureNoSleepVideo();
@@ -187,1277 +2438,11 @@
     }
   }
 
-  function loadSettings() {
-    try {
-      const raw = localStorage.getItem(SETTINGS_KEY);
-      return raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : { ...DEFAULT_SETTINGS };
-    } catch {
-      return { ...DEFAULT_SETTINGS };
-    }
-  }
-
-  function saveSettings() {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  }
-
-  // =========================================================================
-  // 2. INDEXEDDB STORAGE
-  // =========================================================================
-  function openDB() {
-    return new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onupgradeneeded = (e) => {
-        const database = e.target.result;
-        if (!database.objectStoreNames.contains('novels')) {
-          database.createObjectStore('novels', { keyPath: 'id' });
-        }
-        if (!database.objectStoreNames.contains('tts_audio')) {
-          database.createObjectStore('tts_audio', { keyPath: 'key' });
-        }
-        if (!database.objectStoreNames.contains('epub_images')) {
-          database.createObjectStore('epub_images', { keyPath: 'key' });
-        }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-  }
-
-  function dbGetAllNovels() {
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('novels', 'readonly');
-      const req = tx.objectStore('novels').getAll();
-      req.onsuccess = () => {
-        const list = req.result || [];
-        list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-        resolve(list);
-      };
-      req.onerror = () => reject(req.error);
-    });
-  }
-
-  function dbSaveNovel(novel) {
-    novel.updatedAt = Date.now();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('novels', 'readwrite');
-      tx.objectStore('novels').put(novel);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
-
-  function dbDeleteNovel(novelId) {
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('novels', 'readwrite');
-      tx.objectStore('novels').delete(novelId);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
-
-  function dbGetMedia(storeName, key) {
-    return new Promise((resolve) => {
-      if (!db || !db.objectStoreNames.contains(storeName)) return resolve(null);
-      const tx = db.transaction(storeName, 'readonly');
-      const req = tx.objectStore(storeName).get(key);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => resolve(null);
-    });
-  }
-
-  function dbPutMedia(storeName, record) {
-    return new Promise((resolve) => {
-      if (!db || !db.objectStoreNames.contains(storeName)) return resolve();
-      const tx = db.transaction(storeName, 'readwrite');
-      tx.objectStore(storeName).put(record);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  }
-
-  async function pruneTTSAudioCache() {
-    if (!db || !db.objectStoreNames.contains('tts_audio')) return;
-    const cutoff = Date.now() - 5 * 24 * 60 * 60 * 1000;
-    const tx = db.transaction('tts_audio', 'readwrite');
-    const store = tx.objectStore('tts_audio');
-    const req = store.getAll();
-    req.onsuccess = () => {
-      const items = (req.result || []).sort((a, b) => (b.ts || 0) - (a.ts || 0));
-      items.forEach((item, idx) => {
-        if ((item.ts || 0) < cutoff || idx >= 60) {
-          store.delete(item.key);
-        }
-      });
-    };
-  }
-
-  function extractChapterNumber(chap) {
-    const title = String(chap.title || '');
-    const volMatch = title.match(/(?:tập|vol\.?|quyển)\s*(\d+)/i);
-    const chapMatch = title.match(/(?:chương|chapter|hồi|tiết|ch\.?)\s*(\d+(?:\.\d+)?)/i);
-    if (volMatch && chapMatch) {
-      return parseInt(volMatch[1], 10) * 10000 + parseFloat(chapMatch[1]);
-    }
-    if (chapMatch) return parseFloat(chapMatch[1]);
-    if (volMatch) return parseInt(volMatch[1], 10) * 10000;
-    const idMatch = String(chap.id || '').match(/(\d+)/);
-    if (idMatch) return parseFloat(idMatch[1]);
-    return Number.MAX_SAFE_INTEGER;
-  }
-
-  function sortChaptersInPlace(chapters) {
-    if (!Array.isArray(chapters)) return;
-    chapters.sort((a, b) => {
-      const na = extractChapterNumber(a);
-      const nb = extractChapterNumber(b);
-      if (na !== nb) return na - nb;
-      return String(a.id || '').localeCompare(String(b.id || ''));
-    });
-  }
-
-  function getNovel(id) {
-    return state.novels.find((n) => n.id === id) || null;
-  }
-
-  function getChapter(novel, chapId) {
-    if (!novel || !novel.chapters) return null;
-    return novel.chapters.find((c) => c.id === chapId) || null;
-  }
-
-  function uid() {
-    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  }
-
-  // =========================================================================
-  // 2B. CLOUD SYNC (MERGE WITHOUT OVERWRITING LOCAL READING PROGRESS)
-  // =========================================================================
-  async function syncFromCloud(silent = false) {
-    const url = (settings.cloudSyncUrl || './data/library.json').trim();
-    if (!url) return;
-    if (location.protocol === 'file:' && url.startsWith('./')) {
-      if (!silent) showToast('Mở qua web (GitHub Pages / localhost) để dùng Đồng bộ Cloud');
-      return;
-    }
-
-    const syncBtn = $('btn-cloud-sync');
-    if (syncBtn) syncBtn.disabled = true;
-    try {
-      const sep = url.includes('?') ? '&' : '?';
-      const res = await fetch(`${url}${sep}_t=${Date.now()}`, { cache: 'no-store' });
-      if (!res.ok) {
-        if (!silent) showToast(`Chưa tải được dữ liệu Cloud (HTTP ${res.status})`);
-        return;
-      }
-      const data = await res.json();
-      if (!Array.isArray(data.novels)) {
-        if (!silent) showToast('File library.json không đúng định dạng');
-        return;
-      }
-
-      let addedNovels = 0;
-      let updatedChapters = 0;
-
-      for (const cloudNovel of data.novels) {
-        if (!cloudNovel.id || !cloudNovel.title) continue;
-        const localNovel = getNovel(cloudNovel.id);
-        if (!localNovel) {
-          await dbSaveNovel({
-            ...cloudNovel,
-            chapters: Array.isArray(cloudNovel.chapters) ? cloudNovel.chapters : [],
-            glossary: Array.isArray(cloudNovel.glossary) ? cloudNovel.glossary : []
-          });
-          addedNovels++;
-          updatedChapters += (cloudNovel.chapters || []).length;
-        } else {
-          // Merge chapters while preserving local scrollPercent & lastChapterId
-          const localMap = new Map((localNovel.chapters || []).map((c) => [c.id, c]));
-          let changed = false;
-
-          for (const cc of cloudNovel.chapters || []) {
-            const lc = localMap.get(cc.id);
-            if (!lc) {
-              localNovel.chapters.push(cc);
-              updatedChapters++;
-              changed = true;
-            } else {
-              if (cc.translated && cc.translated !== lc.translated) {
-                lc.translated = cc.translated;
-                lc.translatedAt = cc.translatedAt || Date.now();
-                updatedChapters++;
-                changed = true;
-              }
-              if (cc.raw && !lc.raw) {
-                lc.raw = cc.raw;
-                changed = true;
-              }
-              if (cc.title && cc.title !== lc.title) {
-                lc.title = cc.title;
-                changed = true;
-              }
-            }
-          }
-
-          // Merge glossary without duplicates
-          if (Array.isArray(cloudNovel.glossary) && cloudNovel.glossary.length > 0) {
-            localNovel.glossary = localNovel.glossary || [];
-            const existingKeys = new Set(localNovel.glossary.map((g) => `${g.src}=>${g.dst}`));
-            for (const g of cloudNovel.glossary) {
-              const k = `${g.src}=>${g.dst}`;
-              if (!existingKeys.has(k)) {
-                localNovel.glossary.push(g);
-                existingKeys.add(k);
-                changed = true;
-              }
-            }
-          }
-
-          if (changed) {
-            sortChaptersInPlace(localNovel.chapters);
-            await dbSaveNovel(localNovel);
-          } else {
-            // Also fix any previously unsorted local chapters
-            const beforeIds = (localNovel.chapters || []).map((c) => c.id).join(',');
-            sortChaptersInPlace(localNovel.chapters);
-            const afterIds = (localNovel.chapters || []).map((c) => c.id).join(',');
-            if (beforeIds !== afterIds) {
-              await dbSaveNovel(localNovel);
-            }
-          }
-        }
-      }
-
-      state.novels = await dbGetAllNovels();
-      renderLibrary();
-      if (state.currentNovelId && $('view-novel').classList.contains('active')) {
-        const cur = getNovel(state.currentNovelId);
-        if (cur) {
-          renderChaptersTab(cur);
-          renderGlossaryTab(cur);
-        }
-      }
-
-      if (addedNovels > 0 || updatedChapters > 0) {
-        showToast(`☁️ Đã đồng bộ ${addedNovels} truyện mới, ${updatedChapters} chương mới!`);
-      } else if (!silent) {
-        showToast('☁️ Thư viện đã ở bản mới nhất');
-      }
-    } catch (err) {
-      if (!silent) showToast(`Lỗi đồng bộ Cloud: ${err.message}`, 3500);
-    } finally {
-      if (syncBtn) syncBtn.disabled = false;
-    }
-  }
-
-  // =========================================================================
-  // 2C. GITHUB GIST 2-WAY PROGRESS & GLOSSARY SYNC
-  // =========================================================================
-  let gistPushTimer = null;
-  function scheduleGistPush(delayMs = 12000) {
-    if (!(settings.gistId || '').trim() || !(settings.gistToken || '').trim()) return;
-    clearTimeout(gistPushTimer);
-    gistPushTimer = setTimeout(() => syncGistPush(true), delayMs);
-  }
-
-  async function syncGistPush(silent = true) {
-    const gistId = (settings.gistId || '').trim();
-    const token = (settings.gistToken || '').trim();
-    if (!gistId || !token) {
-      if (!silent) showToast('Vui lòng nhập đủ Gist ID và GitHub Token');
-      return;
-    }
-    clearTimeout(gistPushTimer);
-    const payloadData = {
-      updatedAt: settings.lastProgressAt || Date.now(),
-      lastNovelId: settings.lastNovelId,
-      lastChapterId: settings.lastChapterId,
-      novels: state.novels.map((n) => ({
-        id: n.id,
-        lastChapterId: n.lastChapterId,
-        glossary: n.glossary || [],
-        progress: Object.fromEntries(
-          (n.chapters || [])
-            .filter((c) => (c.scrollPercent || 0) > 0)
-            .map((c) => [c.id, Number((c.scrollPercent || 0).toFixed(4))])
-        )
-      }))
-    };
-    try {
-      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-        method: 'PATCH',
-        keepalive: true,
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/vnd.github+json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          files: {
-            'sync_data.json': { content: JSON.stringify(payloadData, null, 2) }
-          }
-        })
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      if (!silent) showToast('⬆️ Đã đẩy tiến độ & từ điển lên Gist!');
-    } catch (err) {
-      if (!silent) showToast(`Lỗi đẩy Gist: ${err.message}`, 3500);
-    }
-  }
-
-  async function syncGistPull(silent = true) {
-    const gistId = (settings.gistId || '').trim();
-    const token = (settings.gistToken || '').trim();
-    if (!gistId || !token) {
-      if (!silent) showToast('Vui lòng nhập đủ Gist ID và GitHub Token');
-      return;
-    }
-    try {
-      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/vnd.github+json'
-        },
-        cache: 'no-store'
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const gist = await res.json();
-      const rawContent = gist?.files?.['sync_data.json']?.content;
-      if (!rawContent) {
-        if (!silent) showToast('Gist chưa có file sync_data.json — bấm "Đẩy tiến độ lên" trước');
-        return;
-      }
-      const remote = JSON.parse(rawContent);
-      const remoteUpdated = Number(remote.updatedAt || 0);
-      // On silent auto-pull, only overwrite current reading target if remote is newer than local activity
-      const isRemoteNewer = !silent || remoteUpdated > (settings.lastProgressAt || 0);
-      if (isRemoteNewer && remote.lastNovelId && remote.lastChapterId) {
-        settings.lastNovelId = remote.lastNovelId;
-        settings.lastChapterId = remote.lastChapterId;
-        if (remoteUpdated > (settings.lastProgressAt || 0)) {
-          settings.lastProgressAt = remoteUpdated;
-        }
-        saveSettings();
-      }
-      for (const rn of remote.novels || []) {
-        const ln = getNovel(rn.id);
-        if (!ln) continue;
-        if (isRemoteNewer && rn.lastChapterId) ln.lastChapterId = rn.lastChapterId;
-        if (Array.isArray(rn.glossary)) {
-          ln.glossary = ln.glossary || [];
-          const keys = new Set(ln.glossary.map((g) => `${g.src}=>${g.dst}`));
-          for (const g of rn.glossary) {
-            const k = `${g.src}=>${g.dst}`;
-            if (!keys.has(k)) {
-              ln.glossary.push(g);
-              keys.add(k);
-            }
-          }
-        }
-        if (isRemoteNewer) {
-          const prog = rn.progress || {};
-          for (const c of ln.chapters || []) {
-            if (typeof prog[c.id] === 'number') {
-              c.scrollPercent = prog[c.id];
-              saveProgressSync(ln.id, c.id, prog[c.id]);
-            }
-          }
-        }
-        await dbSaveNovel(ln);
-      }
-      state.novels = await dbGetAllNovels();
-      renderLibrary();
-      if (state.currentNovelId && $('view-novel').classList.contains('active')) {
-        const cur = getNovel(state.currentNovelId);
-        if (cur) renderChaptersTab(cur);
-      }
-      // If user is inside Reader on an older chapter and another phone is ahead, jump or notify
-      if (isRemoteNewer && $('view-reader').classList.contains('active') && remote.lastNovelId === state.currentNovelId) {
-        if (remote.lastChapterId && remote.lastChapterId !== state.currentChapterId) {
-          openReader(remote.lastNovelId, remote.lastChapterId);
-          showToast('☁️ Đã đồng bộ tới chương mới nhất từ máy kia!', 2800);
-        }
-      }
-      if (!silent) showToast('⬇️ Đã đồng bộ tiến độ từ Gist!');
-    } catch (err) {
-      if (!silent) showToast(`Lỗi tải Gist: ${err.message}`, 3500);
-    }
-  }
-
-  // =========================================================================
-  // 3. UI HELPERS & THEME
-  // =========================================================================
-  const $ = (id) => document.getElementById(id);
-
-  let toastTimer = null;
-  function showToast(msg, duration = 2600) {
-    const el = $('toast');
-    el.textContent = msg;
-    el.classList.remove('hidden');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
-  }
-
-  function applyAppearance() {
-    document.documentElement.setAttribute('data-theme', settings.theme);
-    const metaTheme = $('meta-theme-color');
-    const themeColors = {
-      light: '#ffffff',
-      sepia: '#f4ecd8',
-      dark: '#12151c',
-      amoled: '#000000'
-    };
-    if (metaTheme) metaTheme.setAttribute('content', themeColors[settings.theme] || '#12151c');
-
-    const root = document.documentElement.style;
-    root.setProperty('--reader-size', `${settings.fontSize}px`);
-    root.setProperty('--reader-lh', String(settings.lineHeight));
-    root.setProperty('--reader-para-gap', `${settings.paraGap}em`);
-    root.setProperty('--reader-brightness', String((settings.brightness || 95) / 100));
-    const padMap = { narrow: '0.7rem', normal: '1.15rem', wide: '1.85rem' };
-    root.setProperty('--reader-pad', padMap[settings.readerPadding] || '1.15rem');
-    root.setProperty('--reader-indent', settings.textIndent ? '1.5em' : '0em');
-    root.setProperty(
-      '--reader-font',
-      settings.fontFamily === 'serif'
-        ? 'Georgia, "Times New Roman", Times, serif'
-        : 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
-    );
-
-    document.querySelectorAll('.theme-chip').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.themePick === settings.theme);
-    });
-    $('range-font-size').value = settings.fontSize;
-    $('val-font-size').textContent = settings.fontSize;
-    $('range-line-height').value = settings.lineHeight;
-    $('val-line-height').textContent = settings.lineHeight;
-    $('range-para-gap').value = settings.paraGap;
-    $('val-para-gap').textContent = settings.paraGap;
-    $('range-brightness').value = settings.brightness;
-    $('val-brightness').textContent = settings.brightness;
-    $('select-font-family').value = settings.fontFamily;
-    $('select-reader-padding').value = settings.readerPadding || 'normal';
-    $('chk-text-indent').checked = Boolean(settings.textIndent);
-    $('chk-auto-next').checked = Boolean(settings.autoNext);
-    $('tts-rate').value = settings.ttsRate;
-    $('tts-rate-val').textContent = `${settings.ttsRate}x`;
-  }
-
-  function switchView(viewId) {
-    document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
-    $(viewId).classList.add('active');
-    if (viewId !== 'view-reader') {
-      stopAutoScroll();
-      stopTTS();
-      clearSleepTimer();
-      closeTocDrawer();
-    }
-  }
-
-  function openModal(id) {
-    $(id).classList.remove('hidden');
-  }
-
-  function closeModal(id) {
-    $(id).classList.add('hidden');
-  }
-
-  // =========================================================================
-  // 4. CHAPTER SPLITTER & WEB LINK FETCHER
-  // =========================================================================
-  function splitChapters(rawText, fallbackTitle) {
-    const text = rawText.replace(/\r\n/g, '\n').trim();
-    if (!text) return [];
-
-    // Match common chapter header lines (allow leading spaces, avoid long narrative paragraphs)
-    const chapterRegex = /^[ \t]*(?:(?:Quyển|Q\.?)\s*\d+\s*[-–—:.]?\s*)?(?:Chương|Hồi|Tiết|Chapter|Ch\.?)\s*\d+[^\n]*|^[ \t]*第\s*[0-9零一二三四五六七八九十百千]+\s*[章节回][^\n]*/gim;
-    const matches = [];
-    let m;
-    while ((m = chapterRegex.exec(text)) !== null) {
-      const header = m[0].trim();
-      if ((m.index === 0 || text[m.index - 1] === '\n') && header.length <= 120) {
-        matches.push({ index: m.index, title: header });
-      }
-    }
-
-    if (matches.length === 0) {
-      return [{
-        title: fallbackTitle || '',
-        raw: text
-      }];
-    }
-
-    const result = [];
-    // If there is text before the first matched chapter header
-    if (matches[0].index > 30) {
-      const intro = text.slice(0, matches[0].index).trim();
-      if (intro) {
-        result.push({ title: fallbackTitle || 'Mở đầu', raw: intro });
-      }
-    }
-
-    for (let i = 0; i < matches.length; i++) {
-      const start = matches[i].index;
-      const end = i + 1 < matches.length ? matches[i + 1].index : text.length;
-      const chunk = text.slice(start, end).trim();
-      const firstNewline = chunk.indexOf('\n');
-      const title = matches[i].title;
-      const body = firstNewline !== -1 ? chunk.slice(firstNewline + 1).trim() : '';
-      result.push({
-        title,
-        raw: body || chunk
-      });
-    }
-    return result;
-  }
-
-  async function fetchWebChapter(url) {
-    const proxies = [
-      (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
-      (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`
-    ];
-
-    let html = null;
-    let lastErr = null;
-    for (const makeProxy of proxies) {
-      try {
-        const res = await fetch(makeProxy(url));
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const text = await res.text();
-        if (text && text.length > 200) {
-          html = text;
-          break;
-        }
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-
-    if (!html) {
-      throw new Error(
-        `Không thể tải trang qua proxy (${lastErr?.message || 'bị chặn CORS/Cloudflare'}). Hãy copy chữ trực tiếp và dán vào ô bên dưới.`
-      );
-    }
-
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    // Remove noise elements
-    doc.querySelectorAll('script, style, noscript, nav, header, footer, aside, iframe, .ads, .advertisement, .comment, #comments').forEach((el) => el.remove());
-
-    const titleEl =
-      doc.querySelector('.chapter-title, .truyen-title, h1, h2') ||
-      doc.querySelector('title');
-    const title = titleEl ? titleEl.textContent.trim() : '';
-
-    // Try common novel content selectors first
-    const selectors = [
-      '#chapter-c',
-      '.chapter-c',
-      '.chapter-content',
-      '#chapter-content',
-      '#content',
-      '.content',
-      '.reading-content',
-      'article',
-      'main'
-    ];
-
-    let contentEl = null;
-    for (const sel of selectors) {
-      const found = doc.querySelector(sel);
-      if (found && found.textContent.trim().length > 150) {
-        contentEl = found;
-        break;
-      }
-    }
-
-    // Fallback: pick container with most text in paragraphs/divs
-    if (!contentEl) {
-      let bestScore = 0;
-      doc.querySelectorAll('div, section').forEach((el) => {
-        const len = el.textContent.trim().length;
-        if (len > bestScore && el.children.length < 80) {
-          bestScore = len;
-          contentEl = el;
-        }
-      });
-    }
-
-    const target = contentEl || doc.body;
-    // Convert <br> and <p> to clean newlines
-    target.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
-    target.querySelectorAll('p, div').forEach((p) => p.append('\n'));
-
-    const cleanText = target.textContent
-      .replace(/[ \t]+/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-
-    if (!cleanText || cleanText.length < 50) {
-      throw new Error('Trang web trả về quá ít nội dung (có thể bị chặn chống bot). Hãy copy-paste văn bản trực tiếp.');
-    }
-
-    return { title, text: cleanText };
-  }
-
-  // =========================================================================
-  // 4B. PURE-JS BROWSER EPUB PARSER (ZERO EXTERNAL DEPENDENCIES)
-  // =========================================================================
-  async function unzipEntries(arrayBuffer) {
-    const view = new DataView(arrayBuffer);
-    const bytes = new Uint8Array(arrayBuffer);
-    const len = bytes.length;
-
-    // Find End of Central Directory (0x06054b50)
-    let eocdPos = -1;
-    const minPos = Math.max(0, len - 65557);
-    for (let i = len - 22; i >= minPos; i--) {
-      if (view.getUint32(i, true) === 0x06054b50) {
-        eocdPos = i;
-        break;
-      }
-    }
-    if (eocdPos === -1) throw new Error('File không phải định dạng ZIP/EPUB hợp lệ');
-
-    const totalEntries = view.getUint16(eocdPos + 10, true);
-    const cdOffset = view.getUint32(eocdPos + 16, true);
-    const decoder = new TextDecoder('utf-8');
-    const entries = new Map();
-
-    let pos = cdOffset;
-    for (let i = 0; i < totalEntries; i++) {
-      if (view.getUint32(pos, true) !== 0x02014b50) break;
-      const method = view.getUint16(pos + 10, true);
-      const compSize = view.getUint32(pos + 20, true);
-      const nameLen = view.getUint16(pos + 28, true);
-      const extraLen = view.getUint16(pos + 30, true);
-      const commentLen = view.getUint16(pos + 32, true);
-      const localOffset = view.getUint32(pos + 42, true);
-      const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
-      entries.set(name, { method, compSize, localOffset });
-      pos += 46 + nameLen + extraLen + commentLen;
-    }
-
-    async function readBytes(name) {
-      const entry = entries.get(name);
-      if (!entry) return null;
-      const lNameLen = view.getUint16(entry.localOffset + 26, true);
-      const lExtraLen = view.getUint16(entry.localOffset + 28, true);
-      const dataStart = entry.localOffset + 30 + lNameLen + lExtraLen;
-      const slice = bytes.subarray(dataStart, dataStart + entry.compSize);
-
-      if (entry.method === 0) {
-        return slice;
-      }
-      if (entry.method === 8) {
-        if (typeof DecompressionStream === 'undefined') {
-          throw new Error('Trình duyệt quá cũ không hỗ trợ giải nén EPUB (DecompressionStream)');
-        }
-        const ds = new DecompressionStream('deflate-raw');
-        const stream = new Blob([slice]).stream().pipeThrough(ds);
-        return new Uint8Array(await new Response(stream).arrayBuffer());
-      }
-      throw new Error(`Không hỗ trợ phương thức nén ZIP (${entry.method})`);
-    }
-
-    async function readText(name) {
-      const raw = await readBytes(name);
-      return raw ? decoder.decode(raw) : null;
-    }
-
-    return { names: Array.from(entries.keys()), readText, readBytes };
-  }
-
-  function normalizeZipPath(baseDir, relHref) {
-    const cleanHref = decodeURIComponent(relHref.split('#')[0]);
-    const combined = baseDir ? `${baseDir}/${cleanHref}` : cleanHref;
-    const parts = [];
-    for (const seg of combined.split('/')) {
-      if (!seg || seg === '.') continue;
-      if (seg === '..') parts.pop();
-      else parts.push(seg);
-    }
-    return parts.join('/');
-  }
-
-  async function parseEpubFile(file) {
-    const buf = await file.arrayBuffer();
-    const zip = await unzipEntries(buf);
-    const parser = new DOMParser();
-
-    let bookTitle = file.name.replace(/\.epub$/i, '');
-    let spinePaths = [];
-
-    const containerXml = await zip.readText('META-INF/container.xml');
-    if (containerXml) {
-      const cDoc = parser.parseFromString(containerXml, 'application/xml');
-      const rootfile = cDoc.querySelector('rootfile');
-      const opfPath = rootfile?.getAttribute('full-path');
-      if (opfPath) {
-        const opfXml = await zip.readText(opfPath);
-        if (opfXml) {
-          const opfDoc = parser.parseFromString(opfXml, 'application/xml');
-          const titleNode = opfDoc.querySelector('title');
-          if (titleNode?.textContent?.trim()) bookTitle = titleNode.textContent.trim();
-
-          const opfDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
-          const manifest = new Map();
-          opfDoc.querySelectorAll('manifest > item').forEach((item) => {
-            const id = item.getAttribute('id');
-            const href = item.getAttribute('href');
-            if (id && href) manifest.set(id, normalizeZipPath(opfDir, href));
-          });
-          opfDoc.querySelectorAll('spine > itemref').forEach((ref) => {
-            const target = manifest.get(ref.getAttribute('idref'));
-            if (target) spinePaths.push(target);
-          });
-        }
-      }
-    }
-
-    if (spinePaths.length === 0) {
-      spinePaths = zip.names.filter((n) => /\.(xhtml|html|htm)$/i.test(n)).sort();
-    }
-
-    const epubId = uid();
-    const imgCache = new Map();
-    const chapters = [];
-    let idx = 1;
-    for (const path of spinePaths) {
-      const htmlText = await zip.readText(path);
-      if (!htmlText) continue;
-      const doc = parser.parseFromString(htmlText, 'text/html');
-      doc.querySelectorAll('script, style, nav').forEach((el) => el.remove());
-
-      const baseDir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-      const imgNodes = Array.from(doc.querySelectorAll('img, image'));
-      for (const imgEl of imgNodes) {
-        const src = imgEl.getAttribute('src') || imgEl.getAttribute('xlink:href') || imgEl.getAttribute('href');
-        if (!src) continue;
-        const zipImgPath = normalizeZipPath(baseDir, src);
-        let mediaKey = imgCache.get(zipImgPath);
-        if (!mediaKey) {
-          const imgBytes = await zip.readBytes(zipImgPath);
-          if (imgBytes && imgBytes.length > 0) {
-            mediaKey = `${epubId}:${zipImgPath}`;
-            const ext = zipImgPath.split('.').pop().toLowerCase();
-            const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
-            await dbPutMedia('epub_images', { key: mediaKey, blob: new Blob([imgBytes], { type: mime }) });
-            imgCache.set(zipImgPath, mediaKey);
-          }
-        }
-        if (mediaKey) {
-          const marker = doc.createTextNode(`\n[[IMG:${mediaKey}]]\n`);
-          imgEl.replaceWith(marker);
-        }
-      }
-
-      const headingEl = doc.querySelector('h1, h2, h3');
-      const heading = headingEl ? headingEl.textContent.trim() : '';
-      const target = doc.body || doc.documentElement;
-      // Preserve <table> skill/status/dialog boxes as blockquote lines (>)
-      target.querySelectorAll('table').forEach((tbl) => {
-        const rows = Array.from(tbl.querySelectorAll('tr, p'))
-          .map((el) => el.textContent.replace(/\s+/g, ' ').trim())
-          .filter(Boolean);
-        // Deduplicate if tr and p inside tr both matched
-        const uniqueLines = [];
-        for (const r of rows) {
-          if (!uniqueLines.includes(r)) uniqueLines.push(r);
-        }
-        if (uniqueLines.length > 0) {
-          const boxText = '\n\n' + uniqueLines.map((l) => `> ${l}`).join('\n') + '\n\n';
-          tbl.replaceWith(doc.createTextNode(boxText));
-        }
-      });
-      target.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
-      target.querySelectorAll('p, div, h1, h2, h3, li').forEach((el) => el.append('\n'));
-
-      let body = (target.textContent || '')
-        .replace(/[ \t]+/g, ' ')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-
-      if (body.length < 250 && !body.includes('[[IMG:')) continue;
-      const chapTitle = heading || `Chương ${idx}`;
-      const lowerTitle = chapTitle.toLowerCase();
-      if (
-        lowerTitle === 'table of contents' ||
-        lowerTitle === 'contents' ||
-        lowerTitle === 'mục lục' ||
-        lowerTitle === 'cover' ||
-        lowerTitle === bookTitle.toLowerCase()
-      ) {
-        continue;
-      }
-      if (body.startsWith(chapTitle)) {
-        body = body.slice(chapTitle.length).trim();
-      }
-      chapters.push({ title: chapTitle, raw: body });
-      idx++;
-    }
-
-    return { title: bookTitle, chapters };
-  }
-
-  // =========================================================================
-  // 5. GEMINI API TRANSLATOR
-  // =========================================================================
-  function buildSystemPrompt(novel) {
-    const genreRule = GENRE_PROMPTS[novel.genre] || GENRE_PROMPTS['tien-hiep'];
-    const glossary = novel.glossary || [];
-    let glossaryText = '';
-    if (glossary.length > 0) {
-      const pairs = glossary.map((g) => `- "${g.src}" => "${g.dst}"`).join('\n');
-      glossaryText = `\n\nBẮT BUỘC tuân thủ từ điển tên riêng sau đây (không tự ý đổi tên):\n${pairs}`;
-    }
-    const extra = settings.customPrompt?.trim()
-      ? `\n\nYêu cầu bổ sung từ người đọc:\n${settings.customPrompt.trim()}`
-      : '';
-
-    return `Bạn là một biên tập viên dịch thuật tiểu thuyết mạng chuyên nghiệp.
-Nhiệm vụ: Dịch / biên tập lại đoạn truyện dưới đây (có thể là tiếng Anh, tiếng Trung hoặc bản convert tiếng Việt) sang tiếng Việt mượt mà, tự nhiên, dễ đọc, đúng ngữ pháp.
-Quy tắc:
-1. ${genreRule}
-2. Giữ nguyên toàn bộ tình tiết, hội thoại, ý nghĩa gốc. Tuyệt đối KHÔNG tóm tắt, KHÔNG cắt xén nội dung.
-3. Chia đoạn văn rõ ràng, xuống dòng hợp lý để dễ đọc trên điện thoại.
-4. Chỉ trả về nội dung truyện đã biên dịch (không thêm lời chào, giải thích hay ghi chú thừa).${glossaryText}${extra}`;
-  }
-
-  async function callGemini(systemPrompt, userText, attempt = 0) {
-    if (!settings.apiKey) {
-      throw new Error('Chưa có Gemini API Key. Vui lòng vào Cài đặt để nhập key.');
-    }
-
-    const model = settings.model || 'gemini-3.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
-
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userText }] }],
-        generationConfig: {
-          temperature: 0.35
-        },
-        safetySettings: [
-          { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
-          { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_ONLY_HIGH' },
-          { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_ONLY_HIGH' },
-          { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' }
-        ]
-      })
-    });
-
-    // Auto-retry once on 429 Too Many Requests (free-tier rate limit)
-    if (res.status === 429 && attempt < 2) {
-      const waitMs = (attempt + 1) * 4000;
-      await new Promise((r) => setTimeout(r, waitMs));
-      return callGemini(systemPrompt, userText, attempt + 1);
-    }
-
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const msg = data?.error?.message || `Lỗi API (${res.status})`;
-      throw new Error(msg);
-    }
-
-    const output = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!output) {
-      const reason = data?.candidates?.[0]?.finishReason || 'Không có phản hồi';
-      throw new Error(`Gemini không trả về văn bản (${reason}).`);
-    }
-    return output.trim();
-  }
-
-  function splitIntoChunks(text, maxChars = 25000) {
-    if (text.length <= maxChars) return [text];
-    const paragraphs = text.split(/\n+/);
-    const chunks = [];
-    let current = '';
-    for (const p of paragraphs) {
-      if (current.length + p.length + 1 > maxChars && current.length > 0) {
-        chunks.push(current.trim());
-        current = p;
-      } else {
-        current += (current ? '\n' : '') + p;
-      }
-    }
-    if (current.trim()) chunks.push(current.trim());
-    return chunks;
-  }
-
-  async function translateChapter(novel, chapter) {
-    const sysPrompt = buildSystemPrompt(novel);
-    const chapters = novel.chapters || [];
-    const idx = chapters.findIndex((c) => c.id === chapter.id);
-    let contextPrefix = '';
-    if (idx > 0) {
-      const prev = chapters[idx - 1];
-      const prevText = (prev?.translated || prev?.raw || '').trim();
-      if (prevText) {
-        const tail = prevText.slice(-500).trim();
-        contextPrefix = `[Ngữ cảnh cuối chương trước để giữ đúng xưng hô & mạch văn — KHÔNG dịch lại phần này]:\n${tail}\n\n[Nội dung cần biên dịch]:\n`;
-      }
-    }
-
-    const chunks = splitIntoChunks(chapter.raw, 25000);
-    const translatedParts = [];
-
-    for (let i = 0; i < chunks.length; i++) {
-      const payload = i === 0 && contextPrefix ? `${contextPrefix}${chunks[i]}` : chunks[i];
-      const part = await callGemini(sysPrompt, payload);
-      translatedParts.push(part);
-    }
-
-    let fullTranslated = translatedParts.join('\n\n').trim();
-    const lines = fullTranslated.split('\n');
-    if (lines.length > 0) {
-      const firstClean = lines[0].replace(/^[#*\s]+|[*\s]+$/g, '').trim();
-      if (/^(?:Chương|Hồi|Chapter)\s*\d+/i.test(firstClean) && firstClean.length <= 120) {
-        chapter.title = firstClean;
-        fullTranslated = lines.slice(1).join('\n').trimStart();
-      }
-    }
-
-    chapter.translated = fullTranslated;
-    chapter.translatedAt = Date.now();
-    await dbSaveNovel(novel);
-  }
-
-  async function maybePreTranslateNextChapter() {
-    if (!settings.preTranslateNext || !settings.apiKey || state.batchRunning) return;
-    if (!$('view-reader').classList.contains('active')) return;
-    const novel = getNovel(state.currentNovelId);
-    if (!novel) return;
-    const idx = novel.chapters.findIndex((c) => c.id === state.currentChapterId);
-    if (idx < 0 || idx >= novel.chapters.length - 1) return;
-
-    const nextChap = novel.chapters[idx + 1];
-    if (!nextChap || nextChap.translated) return;
-    if (state.preTranslatingId === nextChap.id) return;
-
-    state.preTranslatingId = nextChap.id;
-    try {
-      await translateChapter(novel, nextChap);
-      showToast(`⚡ Đã dịch sẵn chương sau: ${nextChap.title}`, 2200);
-    } catch {
-      // Fail silently in background so reading is never interrupted
-    } finally {
-      if (state.preTranslatingId === nextChap.id) {
-        state.preTranslatingId = null;
-      }
-    }
-  }
-
-  // =========================================================================
-  // 6. RENDER: LIBRARY VIEW
-  // =========================================================================
-  function renderLibrary() {
-    $('api-warning').classList.toggle('hidden', Boolean(settings.apiKey) || Boolean(settings.dismissApiWarning));
-    $('novel-count').textContent = state.novels.length;
-
-    // Resume banner
-    const lastNovel = getNovel(settings.lastNovelId);
-    const lastChap = lastNovel ? getChapter(lastNovel, settings.lastChapterId) : null;
-    if (lastNovel && lastChap) {
-      $('resume-banner').classList.remove('hidden');
-      $('resume-novel-title').textContent = lastNovel.title;
-      const syncProg = getProgressSync(lastNovel.id, lastChap.id);
-      const pctVal = syncProg ? syncProg.scrollPercent : (lastChap.scrollPercent || 0);
-      const pct = Math.round(pctVal * 100);
-      $('resume-chapter-title').textContent = `${lastChap.title} (${pct}%)`;
-    } else {
-      $('resume-banner').classList.add('hidden');
-    }
-
-    const listEl = $('novel-list');
-    listEl.innerHTML = '';
-
-    if (state.novels.length === 0) {
-      $('empty-library').classList.remove('hidden');
-      return;
-    }
-    $('empty-library').classList.add('hidden');
-
-    for (const novel of state.novels) {
-      const chapters = novel.chapters || [];
-      const total = chapters.length;
-      const translatedCount = chapters.filter((c) => Boolean(c.translated)).length;
-      const readingIdx = novel.lastChapterId ? chapters.findIndex((c) => c.id === novel.lastChapterId) : -1;
-      const readingChap = readingIdx >= 0 ? chapters[readingIdx] : null;
-      const overallPct = total > 0 && readingIdx >= 0 ? Math.round(((readingIdx + 1) / total) * 100) : 0;
-
-      const card = document.createElement('div');
-      card.className = 'novel-card';
-      card.innerHTML = `
-        <div style="min-width:0; flex:1;">
-          <div class="novel-card-title truncate">${escapeHtml(novel.title)}</div>
-          <div class="novel-card-meta">
-            ${total} chương • Đã dịch ${translatedCount}/${total}
-            ${readingChap ? ` • Đang đọc: <b>${escapeHtml(readingChap.title)}</b> (${overallPct}%)` : ''}
-          </div>
-          ${overallPct > 0 ? `<div class="novel-progress-track"><div class="novel-progress-fill" style="width:${overallPct}%"></div></div>` : ''}
-        </div>
-        <span class="muted">›</span>
-      `;
-      card.addEventListener('click', () => openNovelDetail(novel.id));
-      listEl.appendChild(card);
-    }
-  }
-
-  // =========================================================================
-  // 7. RENDER: NOVEL DETAIL / TOC / GLOSSARY
-  // =========================================================================
-  function openNovelDetail(novelId) {
-    state.currentNovelId = novelId;
-    const novel = getNovel(novelId);
-    if (!novel) return;
-
-    $('novel-detail-title').textContent = novel.title;
-    renderChaptersTab(novel);
-    renderGlossaryTab(novel);
-    switchView('view-novel');
-  }
-
-  function renderChaptersTab(novel) {
-    sortChaptersInPlace(novel.chapters);
-    const chapters = novel.chapters || [];
-    const query = ($('chapter-search')?.value || '').trim().toLowerCase();
-    $('chapter-count').textContent = chapters.length;
-    const sortBtn = $('btn-sort-chapters');
-    if (sortBtn) sortBtn.textContent = state.chapterSortDesc ? '↕️ Mới nhất' : '↕️ Tăng dần';
-
-    const continueBtn = $('btn-novel-continue');
-    const lastChap = getChapter(novel, novel.lastChapterId);
-    continueBtn.classList.toggle('hidden', !lastChap);
-
-    const listEl = $('chapter-list');
-    listEl.innerHTML = '';
-
-    if (chapters.length === 0) {
-      $('empty-chapters').classList.remove('hidden');
-      return;
-    }
-    $('empty-chapters').classList.add('hidden');
-
-    const indexed = chapters.map((chap, idx) => ({ chap, idx }));
-    if (state.chapterSortDesc) indexed.reverse();
-
-    indexed.forEach(({ chap, idx }) => {
-      if (query && !chap.title.toLowerCase().includes(query) && !String(idx + 1).includes(query)) {
-        return;
-      }
-      const isCurrent = novel.lastChapterId === chap.id;
-      const isTranslated = Boolean(chap.translated);
-      const item = document.createElement('div');
-      item.className = `chapter-item ${isCurrent ? 'is-current' : ''}`;
-
-      const syncProg = getProgressSync(novel.id, chap.id);
-      const pctVal = syncProg ? syncProg.scrollPercent : (chap.scrollPercent || 0);
-      const pct = Math.round(pctVal * 100);
-      const readingBadge = isCurrent
-        ? `<span class="badge badge-reading">Đang đọc ${pct}%</span>`
-        : '';
-      const transBadge = isTranslated
-        ? `<span class="badge badge-translated">Đã dịch</span>`
-        : `<span class="badge badge-raw">Convert</span>`;
-
-      item.innerHTML = `
-        <div class="chapter-title">${idx + 1}. ${escapeHtml(chap.title)}</div>
-        <div class="chapter-meta-row">
-          <div class="chapter-badges">
-            ${readingBadge}
-            ${transBadge}
-          </div>
-          <button class="icon-btn chapter-del-btn" title="Xóa chương" aria-label="Xóa chương">🗑️</button>
-        </div>
-      `;
-      item.addEventListener('click', (e) => {
-        if (e.target.closest('.chapter-del-btn')) return;
-        openReader(novel.id, chap.id);
-      });
-      item.querySelector('.chapter-del-btn').addEventListener('click', async (e) => {
-        e.stopPropagation();
-        if (!confirm(`Xóa "${chap.title}"?`)) return;
-        novel.chapters.splice(idx, 1);
-        if (novel.lastChapterId === chap.id) {
-          novel.lastChapterId = novel.chapters[Math.max(0, idx - 1)]?.id || null;
-        }
-        await dbSaveNovel(novel);
-        renderChaptersTab(novel);
-        showToast('Đã xóa chương');
-      });
-      listEl.appendChild(item);
-    });
-  }
-
-  function renderGlossaryTab(novel) {
-    const glossary = novel.glossary || [];
-    $('glossary-count').textContent = glossary.length;
-    const listEl = $('glossary-list');
-    listEl.innerHTML = '';
-
-    if (glossary.length === 0) {
-      $('empty-glossary').classList.remove('hidden');
-      return;
-    }
-    $('empty-glossary').classList.add('hidden');
-
-    glossary.forEach((g, idx) => {
-      const row = document.createElement('div');
-      row.className = 'glossary-item';
-      row.innerHTML = `
-        <div><b>${escapeHtml(g.src)}</b> → ${escapeHtml(g.dst)}</div>
-        <button class="icon-btn" title="Xóa" aria-label="Xóa">🗑️</button>
-      `;
-      row.querySelector('button').addEventListener('click', async () => {
-        novel.glossary.splice(idx, 1);
-        await dbSaveNovel(novel);
-        renderGlossaryTab(novel);
-      });
-      listEl.appendChild(row);
-    });
-  }
-
-  // =========================================================================
-  // 8. READER VIEW, POSITION SAVING & AUTO-SCROLL
-  // =========================================================================
-  function openReader(novelId, chapterId, opts = {}) {
-    const novel = getNovel(novelId);
-    const chap = getChapter(novel, chapterId);
-    if (!novel || !chap) return;
-
-    state.currentNovelId = novelId;
-    state.currentChapterId = chapterId;
-    state.showRawInReader = !chap.translated;
-
-    novel.lastChapterId = chapterId;
-    settings.lastNovelId = novelId;
-    settings.lastChapterId = chapterId;
-    settings.lastProgressAt = Date.now();
-    saveSettings();
-    dbSaveNovel(novel);
-    scheduleGistPush(3000);
-
-    renderReaderContent(novel, chap);
-    switchView('view-reader');
-    setBarsVisible(true);
-
-    // Reset scroll immediately so auto-scroll / chapter transitions never inherit previous chapter's bottom scrollTop
-    const scroller = $('reader-scroll-area');
-    scroller.scrollTop = 0;
-    state.autoScroll.exactTop = 0;
-
-    // Restore exact scroll position (unless explicitly starting from top on next-chapter transition)
-    requestAnimationFrame(() => {
-      const maxScroll = scroller.scrollHeight - scroller.clientHeight;
-      const syncProg = getProgressSync(novel.id, chap.id);
-      const savedPct = syncProg ? syncProg.scrollPercent : (chap.scrollPercent || 0);
-      if (!opts.startFromTop && maxScroll > 0 && savedPct > 0 && savedPct < 0.98) {
-        const target = Math.round(savedPct * maxScroll);
-        scroller.scrollTop = target;
-        state.autoScroll.exactTop = target;
-      } else {
-        scroller.scrollTop = 0;
-        state.autoScroll.exactTop = 0;
-      }
-      updateReaderProgressUI();
-    });
-  }
-
-  function renderReaderContent(novel, chap) {
-    const idx = novel.chapters.findIndex((c) => c.id === chap.id);
-    const total = novel.chapters.length;
-
-    $('reader-novel-name').textContent = novel.title;
-    $('reader-chapter-name').textContent = chap.title;
-    $('reader-heading').textContent = chap.title;
-    $('reader-chapter-index').textContent = `${idx + 1}/${total}`;
-
-    const hasTrans = Boolean(chap.translated);
-    const showingTranslated = hasTrans && !state.showRawInReader;
-    const text = showingTranslated ? chap.translated : chap.raw;
-
-    const pill = $('reader-status-pill');
-    pill.classList.remove('hidden');
-    if (showingTranslated) {
-      pill.textContent = '✨ Bản biên dịch Gemini (bấm 🔄 ở trên để xem bản gốc)';
-    } else if (hasTrans) {
-      pill.textContent = '📄 Bản gốc Convert (bấm 🔄 ở trên để xem bản dịch)';
-    } else {
-      pill.textContent = '📄 Bản gốc Convert — Bấm "✨ Biên dịch" bên dưới để dịch';
-    }
-
-    const bodyEl = $('reader-body');
-    const paragraphs = text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
-    bodyEl.innerHTML = renderFormattedParagraphs(paragraphs);
-    // Hydrate any embedded EPUB images from IndexedDB
-    bodyEl.querySelectorAll('img[data-epub-img]').forEach(async (imgEl) => {
-      const key = imgEl.dataset.epubImg;
-      const rec = await dbGetMedia('epub_images', key);
-      if (rec?.blob) {
-        imgEl.src = URL.createObjectURL(rec.blob);
-      }
-    });
-
-    const hasPrev = idx > 0;
-    const hasNext = idx < total - 1;
-    $('btn-prev-chapter').disabled = !hasPrev;
-    $('btn-end-prev').disabled = !hasPrev;
-    $('btn-next-chapter').disabled = !hasNext;
-    $('btn-end-next').disabled = !hasNext;
-
-    $('btn-translate-current').textContent = hasTrans ? '✨ Dịch lại' : '✨ Biên dịch';
-    const spd = Math.min(100, Math.max(1, Number(settings.autoScrollSpeed) || 25));
-    $('autoscroll-speed').value = spd;
-    $('autoscroll-speed-val').textContent = `${spd}%`;
-  }
-
-  function setBarsVisible(visible) {
-    state.barsVisible = visible;
-    $('reader-top-bar').classList.toggle('bars-hidden', !visible);
-    $('reader-bottom-bar').classList.toggle('bars-hidden', !visible);
-    updateAutoScrollPill();
-  }
-
-  let scrollSaveTimer = null;
-  function saveCurrentScrollPosition(persistDB = true) {
-    if (!$('view-reader').classList.contains('active')) return;
-    const novel = getNovel(state.currentNovelId);
-    const chap = getChapter(novel, state.currentChapterId);
-    if (!novel || !chap) return;
-
-    const scroller = $('reader-scroll-area');
-    const maxScroll = scroller.scrollHeight - scroller.clientHeight;
-    const pct = maxScroll > 0 ? Math.min(1, Math.max(0, scroller.scrollTop / maxScroll)) : 0;
-    chap.scrollPercent = pct;
-    settings.lastProgressAt = Date.now();
-    // Always mirror synchronously to localStorage so sudden mobile app exit never loses place
-    saveProgressSync(novel.id, chap.id, pct);
-    if (persistDB) {
-      saveSettings();
-      dbSaveNovel(novel);
-      scheduleGistPush(8000);
-    }
-  }
-
-  function updateReaderProgressUI() {
-    const scroller = $('reader-scroll-area');
-    const maxScroll = scroller.scrollHeight - scroller.clientHeight;
-    const pct = maxScroll > 0 ? Math.round((scroller.scrollTop / maxScroll) * 100) : 0;
-    $('reader-percent').textContent = `${pct}%`;
-    $('reader-progress-slider').value = pct;
-    const miniFill = $('reader-mini-progress-fill');
-    if (miniFill) miniFill.style.width = `${pct}%`;
-  }
-
-  // Map 1%..100% smoothly to px/sec (fine control at slow reading speeds, fast at high %)
   function getAutoScrollPxPerSec(pct) {
-    const p = Math.min(100, Math.max(1, Number(pct) || 25));
-    const t = p / 100;
-    return 6 + 90 * t + 144 * t * t; // 1% ≈ 7px/s, 25% ≈ 37px/s, 50% ≈ 87px/s, 100% ≈ 240px/s
+    const t = Math.min(100, Math.max(1, Number(pct) || 25)) / 100;
+    return 6 + 90 * t + 144 * t * t;
   }
 
-  // Silky sub-pixel Auto-Scroll + Screen Wake Lock (zero main-thread I/O per frame)
   function startAutoScroll() {
     const scroller = $('reader-scroll-area');
     state.autoScroll.active = true;
@@ -1468,42 +2453,31 @@ Quy tắc:
     $('btn-toggle-autoscroll').textContent = '⏸ Tạm dừng';
     updateAutoScrollPill();
     requestWakeLock();
-    // Auto-hide toolbars after 1.5s so reader gets full-screen immediately
     clearTimeout(state.autoScroll.hideBarsTimer);
     state.autoScroll.hideBarsTimer = setTimeout(() => {
-      if (state.autoScroll.active && state.barsVisible) {
-        setBarsVisible(false);
-      }
+      if (state.autoScroll.active && state.barsVisible) setBarsVisible(false);
     }, 1500);
 
     const step = (now) => {
       if (!state.autoScroll.active) return;
       const dt = Math.min(0.05, Math.max(0, (now - state.autoScroll.lastTime) / 1000));
       state.autoScroll.lastTime = now;
-
       if (!state.autoScroll.pausedByUser && !state.autoScroll.touching) {
-        const speedPxPerSec = getAutoScrollPxPerSec(settings.autoScrollSpeed);
-        state.autoScroll.exactTop += speedPxPerSec * dt;
+        state.autoScroll.exactTop += getAutoScrollPxPerSec(settings.autoScrollSpeed) * dt;
         scroller.scrollTop = state.autoScroll.exactTop;
-
-        // At bottom: respect "end of chapter" sleep timer, else auto-next if enabled
         if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
           if (state.sleepTimer.mode === 'chapter') {
-            stopAutoScroll();
-            clearSleepTimer();
+            stopAutoScroll(); clearSleepTimer();
             showToast('⏰ Hết chương — đã tự dừng theo hẹn giờ');
             return;
           }
           const novel = getNovel(state.currentNovelId);
           const idx = novel ? novel.chapters.findIndex((c) => c.id === state.currentChapterId) : -1;
-          const hasNext = novel && idx >= 0 && idx < novel.chapters.length - 1;
-          if (settings.autoNext && hasNext) {
+          if (settings.autoNext && novel && idx >= 0 && idx < novel.chapters.length - 1) {
             state.autoScroll.pausedByUser = true;
-            showToast('Hết chương! Tự chuyển chương sau trong 3 giây...', 2800);
-            clearTimeout(state.autoScroll.autoNextTimer);
+            showToast('Hết chương! Tự chuyển chương sau 3 giây…', 2800);
             state.autoScroll.autoNextTimer = setTimeout(() => {
-              if (!state.autoScroll.active) return;
-              navigateChapter(1, { keepAutoScroll: true });
+              if (state.autoScroll.active) navigateChapter(1, { keepAutoScroll: true });
             }, 3000);
             return;
           }
@@ -1514,7 +2488,6 @@ Quy tắc:
       }
       state.autoScroll.rafId = requestAnimationFrame(step);
     };
-
     cancelAnimationFrame(state.autoScroll.rafId);
     state.autoScroll.rafId = requestAnimationFrame(step);
   }
@@ -1527,7 +2500,7 @@ Quy tắc:
     clearTimeout(state.autoScroll.autoNextTimer);
     clearTimeout(state.autoScroll.hideBarsTimer);
     cancelAnimationFrame(state.autoScroll.rafId);
-    if (!state.tts.active) releaseWakeLock();
+    if (!state.player.track || state.player.ready) releaseWakeLock();
     $('btn-toggle-autoscroll').textContent = '▶ Cuộn';
     updateAutoScrollPill();
   }
@@ -1536,9 +2509,7 @@ Quy tắc:
     if (state.sleepTimer.mode === 'chapter') return 'Hết chương';
     if (!state.sleepTimer.endAt) return '';
     const remSec = Math.max(0, Math.ceil((state.sleepTimer.endAt - Date.now()) / 1000));
-    const m = Math.floor(remSec / 60);
-    const s = remSec % 60;
-    return `${m}:${String(s).padStart(2, '0')}`;
+    return `${Math.floor(remSec / 60)}:${String(remSec % 60).padStart(2, '0')}`;
   }
 
   function clearSleepTimer() {
@@ -1546,13 +2517,10 @@ Quy tắc:
     state.sleepTimer.intervalId = null;
     state.sleepTimer.mode = '0';
     state.sleepTimer.endAt = 0;
-    const sel = $('sleep-timer-select');
-    if (sel) sel.value = '0';
-    const badge = $('sleep-timer-badge');
-    if (badge) {
-      badge.textContent = '';
-      badge.classList.add('hidden');
-    }
+    if ($('sleep-timer-select')) $('sleep-timer-select').value = '0';
+    if ($('mp-sleep-timer')) $('mp-sleep-timer').value = '0';
+    $('sleep-timer-badge')?.classList.add('hidden');
+    $('mp-sleep-badge')?.classList.add('hidden');
     updateAutoScrollPill();
   }
 
@@ -1560,39 +2528,38 @@ Quy tắc:
     clearInterval(state.sleepTimer.intervalId);
     state.sleepTimer.intervalId = null;
     state.sleepTimer.mode = mode;
+    if ($('sleep-timer-select')) $('sleep-timer-select').value = mode;
+    if ($('mp-sleep-timer')) $('mp-sleep-timer').value = mode;
     const badge = $('sleep-timer-badge');
-
+    const mpBadge = $('mp-sleep-badge');
     if (mode === '0') {
-      state.sleepTimer.endAt = 0;
-      badge.classList.add('hidden');
+      badge?.classList.add('hidden');
+      mpBadge?.classList.add('hidden');
       updateAutoScrollPill();
-      showToast('Đã tắt hẹn giờ');
       return;
     }
-
     if (mode === 'chapter') {
-      state.sleepTimer.endAt = 0;
-      badge.textContent = '⏰ Hết chương';
-      badge.classList.remove('hidden');
+      if (badge) { badge.textContent = '⏰ Hết chương'; badge.classList.remove('hidden'); }
+      if (mpBadge) { mpBadge.textContent = '⏰ Hết chương'; mpBadge.classList.remove('hidden'); }
       updateAutoScrollPill();
       showToast('⏰ Sẽ tự dừng khi hết chương này');
       return;
     }
-
     const mins = Number(mode) || 15;
     state.sleepTimer.endAt = Date.now() + mins * 60 * 1000;
     const tick = () => {
-      const rem = state.sleepTimer.endAt - Date.now();
-      if (rem <= 0) {
+      if (state.sleepTimer.endAt - Date.now() <= 0) {
         stopAutoScroll();
-        stopTTS();
+        state.player.track?.pause();
+        if (state.player.systemActive) stopSystemSpeech();
         clearSleepTimer();
         saveCurrentScrollPosition(true);
-        showToast('⏰ Đã hết giờ hẹn — tự động dừng đọc!', 4000);
+        showToast('⏰ Đã hết giờ hẹn — tự động dừng!', 4000);
         return;
       }
-      badge.textContent = `⏰ ${formatSleepRemaining()}`;
-      badge.classList.remove('hidden');
+      const txt = `⏰ ${formatSleepRemaining()}`;
+      if (badge) { badge.textContent = txt; badge.classList.remove('hidden'); }
+      if (mpBadge) { mpBadge.textContent = txt; mpBadge.classList.remove('hidden'); }
       updateAutoScrollPill();
     };
     tick();
@@ -1603,604 +2570,12 @@ Quy tắc:
   function updateAutoScrollPill() {
     const pill = $('autoscroll-pill');
     const timerSuffix = state.sleepTimer.mode !== '0' ? ` • ⏰ ${formatSleepRemaining()}` : '';
-    if (state.tts.active && !state.barsVisible) {
-      pill.classList.remove('hidden');
-      $('autoscroll-pill-text').textContent = (state.tts.paused ? '🔊 Tiếp tục' : '⏸ Đang đọc') + timerSuffix;
-      return;
-    }
     if (state.autoScroll.active && !state.barsVisible) {
       pill.classList.remove('hidden');
       $('autoscroll-pill-text').textContent = (state.autoScroll.pausedByUser ? '▶ Tiếp tục' : '⏸ Đang cuộn') + timerSuffix;
     } else {
       pill.classList.add('hidden');
     }
-  }
-
-  // =========================================================================
-  // 8B. QUICK TOC DRAWER & TTS (NGHE TRUYỆN)
-  // =========================================================================
-  function renderTocDrawerList() {
-    const novel = getNovel(state.currentNovelId);
-    if (!novel) return;
-    const query = ($('drawer-chapter-search')?.value || '').trim().toLowerCase();
-    const listEl = $('drawer-chapter-list');
-    listEl.innerHTML = '';
-    (novel.chapters || []).forEach((chap, idx) => {
-      if (query && !chap.title.toLowerCase().includes(query) && !String(idx + 1).includes(query)) {
-        return;
-      }
-      const isCur = chap.id === state.currentChapterId;
-      const item = document.createElement('div');
-      item.className = `drawer-item ${isCur ? 'is-current' : ''}`;
-      item.innerHTML = `<span class="drawer-item-text">${idx + 1}. ${escapeHtml(chap.title)}</span>`;
-      item.addEventListener('click', () => {
-        closeTocDrawer();
-        if (!isCur) {
-          saveCurrentScrollPosition(true);
-          stopAutoScroll();
-          stopTTS();
-          openReader(novel.id, chap.id);
-        }
-      });
-      listEl.appendChild(item);
-    });
-  }
-
-  function openTocDrawer() {
-    const searchEl = $('drawer-chapter-search');
-    if (searchEl) searchEl.value = '';
-    renderTocDrawerList();
-    $('reader-toc-drawer').classList.remove('hidden');
-    requestAnimationFrame(() => {
-      const activeItem = $('drawer-chapter-list').querySelector('.is-current');
-      if (activeItem) activeItem.scrollIntoView({ block: 'center' });
-    });
-  }
-
-  function closeTocDrawer() {
-    $('reader-toc-drawer').classList.add('hidden');
-  }
-
-  function populateTTSVoices() {
-    const sel = $('tts-voice-select');
-    if (!sel) return;
-    sel.innerHTML = '';
-
-    // 1. Free device voice FIRST so clicking TTS defaults to free voice
-    const sysGroup = document.createElement('optgroup');
-    sysGroup.label = '📱 Giọng máy (Miễn phí)';
-    const allVoices = window.speechSynthesis ? window.speechSynthesis.getVoices() || [] : [];
-    const viVoices = allVoices.filter(
-      (v) => (v.lang && v.lang.toLowerCase().startsWith('vi')) || (v.name && v.name.toLowerCase().includes('viet'))
-    );
-    const list = viVoices.length > 0 ? viVoices : allVoices.slice(0, 8);
-    if (list.length === 0) {
-      const opt = document.createElement('option');
-      opt.value = 'sys:default';
-      opt.textContent = '📱 Mặc định hệ thống (Tiếng Việt)';
-      sysGroup.appendChild(opt);
-    } else {
-      list.forEach((v) => {
-        const opt = document.createElement('option');
-        opt.value = `sys:${v.voiceURI}`;
-        opt.textContent = `📱 ${v.name} (${v.lang})`;
-        sysGroup.appendChild(opt);
-      });
-    }
-    sel.appendChild(sysGroup);
-
-    // 2. Gemini AI voices SECOND (opt-in)
-    const aiGroup = document.createElement('optgroup');
-    aiGroup.label = '🎙️ Giọng AI (10 lượt/ngày Free)';
-    AI_TTS_VOICES.forEach((v) => {
-      const opt = document.createElement('option');
-      opt.value = v.id;
-      opt.textContent = `🎙️ ${v.name} (${v.desc})`;
-      aiGroup.appendChild(opt);
-    });
-    sel.appendChild(aiGroup);
-
-    const saved = settings.ttsVoiceURI || '';
-    const hasOption = Array.from(sel.options).some((o) => o.value === saved);
-    if (hasOption) {
-      sel.value = saved;
-    } else {
-      sel.value = sysGroup.querySelector('option')?.value || 'sys:default';
-    }
-  }
-
-  // Clean decorative symbols/brackets ONLY when feeding TTS (keeps visible text untouched)
-  function cleanTextForTTS(rawText) {
-    return String(rawText || '')
-      .replace(/\[\[IMG:[^\]]+\]\]/g, '')
-      .replace(/https?:\/\/\S+/g, '')
-      .replace(/[*_~`#>+=|✦•·]+/g, ' ')
-      .replace(/[\[\]【】「」『』]/g, ' ')
-      .replace(/[-–—]{3,}/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  function hashString(str) {
-    let h = 5381;
-    for (let i = 0; i < str.length; i++) {
-      h = ((h << 5) + h) ^ str.charCodeAt(i);
-    }
-    return (h >>> 0).toString(36);
-  }
-
-  function pickVietnameseVoice() {
-    const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
-    const rawURI = (settings.ttsVoiceURI || '').replace(/^sys:/, '');
-    if (rawURI && rawURI !== 'default') {
-      const chosen = voices.find((v) => v.voiceURI === rawURI);
-      if (chosen) return chosen;
-    }
-    return (
-      voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('vi')) ||
-      voices.find((v) => v.name && v.name.toLowerCase().includes('viet')) ||
-      null
-    );
-  }
-
-  // Convert Gemini raw PCM (L16) base64 audio to playable WAV Blob
-  function geminiAudioToBlob(base64Data, mimeType) {
-    const bin = atob(base64Data);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) {
-      bytes[i] = bin.charCodeAt(i);
-    }
-    const lowerMime = (mimeType || '').toLowerCase();
-    if (lowerMime.includes('wav') || lowerMime.includes('mp3') || lowerMime.includes('mpeg') || lowerMime.includes('ogg')) {
-      return new Blob([bytes], { type: mimeType });
-    }
-
-    const rateMatch = lowerMime.match(/rate=(\d+)/);
-    const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-    const buffer = new ArrayBuffer(44 + bytes.length);
-    const view = new DataView(buffer);
-    const writeStr = (offset, str) => {
-      for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
-    };
-    writeStr(0, 'RIFF');
-    view.setUint32(4, 36 + bytes.length, true);
-    writeStr(8, 'WAVE');
-    writeStr(12, 'fmt ');
-    view.setUint32(16, 16, true); // PCM chunk size
-    view.setUint16(20, 1, true); // Linear PCM
-    view.setUint16(22, 1, true); // Mono
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 2, true); // Byte rate
-    view.setUint16(32, 2, true); // Block align
-    view.setUint16(34, 16, true); // Bits per sample
-    writeStr(36, 'data');
-    view.setUint32(40, bytes.length, true);
-    new Uint8Array(buffer, 44).set(bytes);
-    return new Blob([buffer], { type: 'audio/wav' });
-  }
-
-  async function fetchGeminiTTSBlob(text, voiceName, signal) {
-    if (!settings.apiKey) {
-      throw new Error('Cần nhập Gemini API Key trong Cài đặt để dùng giọng đọc AI');
-    }
-    const model = 'gemini-2.5-flash-preview-tts';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
-    const promptText = `Đọc diễn cảm bằng tiếng Việt đoạn truyện sau, giữ nguyên từng chữ:\n\n${text}`;
-
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal,
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: promptText }] }],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName }
-            }
-          }
-        }
-      })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data?.error?.message || `Lỗi TTS (${res.status})`);
-    }
-    const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
-    if (!part) throw new Error('Gemini TTS không trả về âm thanh');
-    return geminiAudioToBlob(part.inlineData.data, part.inlineData.mimeType);
-  }
-
-  function buildAITTSChunks(nodes, startIndex) {
-    const chunks = [];
-    let i = startIndex;
-    while (i < nodes.length) {
-      let text = '';
-      const start = i;
-      const offsets = [];
-      while (i < nodes.length) {
-        const t = cleanTextForTTS(nodes[i].textContent || '');
-        if (t) {
-          // ~3800 chars per request (~3-4 requests per full chapter instead of 12)
-          if (text && text.length + t.length > 3800) break;
-          const startChar = text.length;
-          text += (text ? '\n' : '') + t;
-          offsets.push({ nodeIdx: i, startChar, endChar: text.length });
-        }
-        i++;
-      }
-      if (text) {
-        chunks.push({ start, end: i - 1, text, offsets, totalChars: text.length });
-      }
-    }
-    return chunks;
-  }
-
-  function getOrFetchAIChunk(chunkIdx, voiceId, signal) {
-    if (chunkIdx < 0 || chunkIdx >= state.tts.chunks.length) return null;
-    if (!state.tts.cache.has(chunkIdx)) {
-      const rawText = state.tts.chunks[chunkIdx].text;
-      const cacheKey = `${voiceId}:${hashString(rawText)}`;
-      const p = (async () => {
-        const cached = await dbGetMedia('tts_audio', cacheKey);
-        if (cached?.blob) return cached.blob;
-
-        const blob = await fetchGeminiTTSBlob(rawText, voiceId.replace(/^ai:/, '') || 'Charon', signal);
-        await dbPutMedia('tts_audio', { key: cacheKey, blob, ts: Date.now() });
-        return blob;
-      })();
-      state.tts.cache.set(chunkIdx, p);
-    }
-    return state.tts.cache.get(chunkIdx);
-  }
-
-  async function playCurrentAIChunk() {
-    const token = state.tts.sessionToken;
-    if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
-
-    if (state.tts.chunkIdx >= state.tts.chunks.length) {
-      clearTTSHighlight();
-      if (state.sleepTimer.mode === 'chapter') {
-        stopTTS();
-        clearSleepTimer();
-        showToast('⏰ Hết chương — đã tự tắt giọng đọc theo hẹn giờ');
-        return;
-      }
-      const novel = getNovel(state.currentNovelId);
-      const idx = novel ? novel.chapters.findIndex((c) => c.id === state.currentChapterId) : -1;
-      const hasNext = novel && idx >= 0 && idx < novel.chapters.length - 1;
-      if (settings.autoNext && hasNext) {
-        showToast('Đọc xong chương! Chuyển sang chương sau...');
-        navigateChapter(1, { keepTTS: true });
-      } else {
-        stopTTS();
-        showToast('Đã đọc hết chương');
-      }
-      return;
-    }
-
-    const chunk = state.tts.chunks[state.tts.chunkIdx];
-    const voiceId = settings.ttsVoiceURI || 'ai:Charon';
-    state.tts.activeNodeIdx = chunk.start;
-    const firstNode = state.tts.nodes[chunk.start];
-    if (firstNode) {
-      clearTTSHighlight();
-      firstNode.classList.add('tts-active');
-      firstNode.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-
-    $('btn-tts-playpause').textContent = '⏳ Đang tạo...';
-    try {
-      const signal = state.tts.abortController?.signal;
-      const blob = await getOrFetchAIChunk(state.tts.chunkIdx, voiceId, signal);
-      if (token !== state.tts.sessionToken || !state.tts.active || state.tts.paused) return;
-
-      // Pre-fetch next chunk immediately so transition is gapless
-      if (state.tts.chunkIdx + 1 < state.tts.chunks.length) {
-        getOrFetchAIChunk(state.tts.chunkIdx + 1, voiceId, signal)?.catch(() => {});
-      }
-
-      if (!state.tts.audio) {
-        state.tts.audio = new Audio();
-        state.tts.audio.addEventListener('timeupdate', () => {
-          if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
-          const dur = state.tts.audio.duration;
-          if (!dur || !Number.isFinite(dur)) return;
-          const curChunk = state.tts.chunks[state.tts.chunkIdx];
-          if (!curChunk || !curChunk.offsets?.length) return;
-          const ratio = Math.min(1, Math.max(0, state.tts.audio.currentTime / dur));
-          const charPos = ratio * curChunk.totalChars;
-          let activeOff = curChunk.offsets[curChunk.offsets.length - 1];
-          for (const off of curChunk.offsets) {
-            if (charPos <= off.endChar) {
-              activeOff = off;
-              break;
-            }
-          }
-          if (activeOff && state.tts.activeNodeIdx !== activeOff.nodeIdx) {
-            state.tts.activeNodeIdx = activeOff.nodeIdx;
-            const node = state.tts.nodes[activeOff.nodeIdx];
-            if (node) {
-              clearTTSHighlight();
-              node.classList.add('tts-active');
-              node.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }
-          }
-        });
-        state.tts.audio.addEventListener('ended', () => {
-          if (!state.tts.active || state.tts.paused || state.tts.mode !== 'ai') return;
-          state.tts.chunkIdx++;
-          playCurrentAIChunk();
-        });
-        state.tts.audio.addEventListener('error', () => {
-          if (!state.tts.active || state.tts.mode !== 'ai') return;
-          stopTTS();
-          showToast('Lỗi phát âm thanh AI');
-        });
-      }
-
-      if (state.tts.audioUrl) URL.revokeObjectURL(state.tts.audioUrl);
-      state.tts.audioUrl = URL.createObjectURL(blob);
-      state.tts.audio.src = state.tts.audioUrl;
-      state.tts.audio.playbackRate = settings.ttsRate || 1.1;
-      await state.tts.audio.play();
-      $('btn-tts-playpause').textContent = '⏸ Dừng';
-      updateMediaSession(true);
-    } catch (err) {
-      if (err?.name === 'AbortError' || token !== state.tts.sessionToken || !state.tts.active) return;
-      const resumeIdx = chunk.start;
-      const isQuota = /quota|429|limit/i.test(err.message || '');
-      if (isQuota && 'speechSynthesis' in window) {
-        // Persist switch to sys voice BEFORE restarting so populateTTSVoices() never loops back to AI!
-        const sysOpt = Array.from($('tts-voice-select').options).find((o) => o.value.startsWith('sys:'));
-        const sysVal = sysOpt ? sysOpt.value : 'sys:default';
-        settings.ttsVoiceURI = sysVal;
-        saveSettings();
-        $('tts-voice-select').value = sysVal;
-        showToast('Giọng AI đã hết 10 lượt/ngày — đã chuyển sang giọng máy miễn phí!', 3500);
-        startTTS(false, resumeIdx, sysVal);
-        return;
-      }
-      stopTTS();
-      showToast(`Giọng AI: ${isQuota ? 'Đã hết 10 lượt/ngày (Free Tier)' : err.message}`, 4000);
-    }
-  }
-
-  function updateMediaSession(isPlaying) {
-    if (!('mediaSession' in navigator)) return;
-    const novel = getNovel(state.currentNovelId);
-    const chap = getChapter(novel, state.currentChapterId);
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: chap ? chap.title : 'Truyện AI',
-        artist: novel ? novel.title : 'Đọc Truyện AI'
-      });
-      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-      navigator.mediaSession.setActionHandler('play', () => {
-        if (state.tts.active && state.tts.paused) togglePauseTTS();
-        else if (!state.tts.active) startTTS(false);
-      });
-      navigator.mediaSession.setActionHandler('pause', () => {
-        if (state.tts.active && !state.tts.paused) togglePauseTTS();
-      });
-      navigator.mediaSession.setActionHandler('previoustrack', () => navigateChapter(-1, { keepTTS: state.tts.active }));
-      navigator.mediaSession.setActionHandler('nexttrack', () => navigateChapter(1, { keepTTS: state.tts.active }));
-    } catch {
-      // Ignore unsupported mediaSession actions
-    }
-  }
-
-  function findFirstVisibleNodeIndex(nodes) {
-    const scroller = $('reader-scroll-area');
-    const topEdge = scroller.getBoundingClientRect().top + 50;
-    for (let i = 0; i < nodes.length; i++) {
-      const rect = nodes[i].getBoundingClientRect();
-      if (rect.bottom > topEdge) return i;
-    }
-    return 0;
-  }
-
-  function clearTTSHighlight() {
-    document.querySelectorAll('#reader-body .tts-active').forEach((el) => el.classList.remove('tts-active'));
-  }
-
-  function speakNextParagraph(needsCancel = false) {
-    if (!state.tts.active || state.tts.paused) return;
-    if (state.tts.index >= state.tts.nodes.length) {
-      clearTTSHighlight();
-      if (state.sleepTimer.mode === 'chapter') {
-        stopTTS();
-        clearSleepTimer();
-        showToast('⏰ Hết chương — đã tự tắt giọng đọc theo hẹn giờ');
-        return;
-      }
-      const novel = getNovel(state.currentNovelId);
-      const idx = novel ? novel.chapters.findIndex((c) => c.id === state.currentChapterId) : -1;
-      const hasNext = novel && idx >= 0 && idx < novel.chapters.length - 1;
-      if (settings.autoNext && hasNext) {
-        showToast('Đọc xong chương! Chuyển sang chương sau...');
-        navigateChapter(1, { keepTTS: true });
-      } else {
-        stopTTS();
-        showToast('Đã đọc hết chương');
-      }
-      return;
-    }
-
-    const node = state.tts.nodes[state.tts.index];
-    const text = cleanTextForTTS(node.textContent || '');
-    if (!text) {
-      state.tts.index++;
-      speakNextParagraph(needsCancel);
-      return;
-    }
-
-    clearTTSHighlight();
-    node.classList.add('tts-active');
-    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'vi-VN';
-    utter.rate = settings.ttsRate || 1.1;
-    const viVoice = pickVietnameseVoice();
-    if (viVoice) utter.voice = viVoice;
-
-    utter.onend = () => {
-      if (!state.tts.active || state.tts.paused) return;
-      state.tts.index++;
-      speakNextParagraph(false);
-    };
-    utter.onerror = (ev) => {
-      if (ev.error === 'interrupted' || ev.error === 'canceled') return;
-      stopTTS();
-      showToast('Không thể phát giọng đọc trên trình duyệt này');
-    };
-
-    state.tts.utterance = utter;
-    clearTimeout(state.tts.speakTimer);
-    const tok = state.tts.sessionToken;
-    if (needsCancel) {
-      window.speechSynthesis.cancel();
-      state.tts.speakTimer = setTimeout(() => {
-        if (state.tts.active && !state.tts.paused && state.tts.sessionToken === tok && state.tts.utterance === utter) {
-          window.speechSynthesis.speak(utter);
-        }
-      }, 80);
-    } else {
-      window.speechSynthesis.speak(utter);
-    }
-  }
-
-  function startTTS(fromStart = false, jumpIndex = null, forcedVoice = null) {
-    stopAutoScroll();
-    const nodes = Array.from(document.querySelectorAll('#reader-body p, #reader-body .quote-line'));
-    if (nodes.length === 0) return;
-
-    // Abort any previous in-flight AI TTS request cleanly
-    if (state.tts.abortController) {
-      try { state.tts.abortController.abort(); } catch {}
-    }
-    state.tts.abortController = new AbortController();
-    clearTimeout(state.tts.speakTimer);
-
-    populateTTSVoices();
-    if (forcedVoice) {
-      $('tts-voice-select').value = forcedVoice;
-    }
-    const selectedVoice = $('tts-voice-select').value || settings.ttsVoiceURI || 'sys:default';
-    if (selectedVoice.startsWith('ai:') && !settings.apiKey) {
-      showToast('Chưa có Gemini API Key — tự chuyển sang giọng máy miễn phí', 3000);
-      const fallbackOpt = Array.from($('tts-voice-select').options).find((o) => o.value.startsWith('sys:'));
-      if (fallbackOpt) $('tts-voice-select').value = fallbackOpt.value;
-    }
-
-    const finalVoice = $('tts-voice-select').value || 'sys:default';
-    settings.ttsVoiceURI = finalVoice;
-    saveSettings();
-
-    const startIndex = jumpIndex !== null ? jumpIndex : (fromStart ? 0 : findFirstVisibleNodeIndex(nodes));
-    state.tts.active = true;
-    state.tts.paused = false;
-    state.tts.nodes = nodes;
-    state.tts.index = startIndex;
-    state.tts.sessionToken++;
-    state.tts.cache.clear();
-    if (state.tts.audio) {
-      state.tts.audio.pause();
-    }
-
-    $('tts-control-row').classList.remove('hidden');
-    $('btn-tts-playpause').textContent = '⏸ Dừng';
-    requestWakeLock();
-    updateMediaSession(true);
-    updateAutoScrollPill();
-
-    if (finalVoice.startsWith('ai:')) {
-      state.tts.mode = 'ai';
-      state.tts.chunks = buildAITTSChunks(nodes, startIndex);
-      state.tts.chunkIdx = 0;
-      playCurrentAIChunk();
-    } else {
-      if (!('speechSynthesis' in window)) {
-        stopTTS();
-        showToast('Trình duyệt không hỗ trợ giọng máy (TTS)');
-        return;
-      }
-      state.tts.mode = 'sys';
-      speakNextParagraph(true);
-    }
-  }
-
-  function togglePauseTTS() {
-    if (!state.tts.active) return;
-    if (state.tts.mode === 'ai') {
-      if (state.tts.paused) {
-        state.tts.paused = false;
-        $('btn-tts-playpause').textContent = '⏸ Dừng';
-        updateMediaSession(true);
-        updateAutoScrollPill();
-        if (state.tts.audio && state.tts.audio.src) {
-          state.tts.audio.play().catch(() => playCurrentAIChunk());
-        } else {
-          playCurrentAIChunk();
-        }
-      } else {
-        state.tts.paused = true;
-        state.tts.audio?.pause();
-        $('btn-tts-playpause').textContent = '▶ Tiếp tục';
-        updateMediaSession(false);
-        updateAutoScrollPill();
-      }
-      return;
-    }
-
-    if (state.tts.paused) {
-      state.tts.paused = false;
-      $('btn-tts-playpause').textContent = '⏸ Dừng';
-      updateMediaSession(true);
-      updateAutoScrollPill();
-      speakNextParagraph(true);
-    } else {
-      state.tts.paused = true;
-      window.speechSynthesis.cancel();
-      $('btn-tts-playpause').textContent = '▶ Tiếp tục';
-      updateMediaSession(false);
-      updateAutoScrollPill();
-    }
-  }
-
-  function stopTTS() {
-    state.tts.active = false;
-    state.tts.paused = false;
-    state.tts.sessionToken++;
-    clearTimeout(state.tts.speakTimer);
-    if (state.tts.abortController) {
-      try { state.tts.abortController.abort(); } catch {}
-      state.tts.abortController = null;
-    }
-    state.tts.nodes = [];
-    state.tts.chunks = [];
-    state.tts.cache.clear();
-    state.tts.utterance = null;
-    if (state.tts.audio) {
-      state.tts.audio.pause();
-      state.tts.audio.removeAttribute('src');
-    }
-    if (state.tts.audioUrl) {
-      URL.revokeObjectURL(state.tts.audioUrl);
-      state.tts.audioUrl = null;
-    }
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    clearTTSHighlight();
-    $('tts-control-row').classList.add('hidden');
-    if (!state.autoScroll.active) releaseWakeLock();
-    if ('mediaSession' in navigator) {
-      try { navigator.mediaSession.playbackState = 'none'; } catch {}
-    }
-    updateAutoScrollPill();
   }
 
   function navigateChapter(delta, opts = {}) {
@@ -2211,35 +2586,130 @@ Quy tắc:
     const nextIdx = idx + delta;
     if (nextIdx >= 0 && nextIdx < novel.chapters.length) {
       if (!opts.keepAutoScroll) stopAutoScroll();
-      if (!opts.keepTTS) stopTTS();
       openReader(novel.id, novel.chapters[nextIdx].id, { startFromTop: delta > 0 });
-      if (opts.keepAutoScroll) {
-        setTimeout(() => startAutoScroll(), 60);
-      } else if (opts.keepTTS) {
-        setTimeout(() => startTTS(true), 400);
-      }
+      if (opts.keepAutoScroll) setTimeout(() => startAutoScroll(), 60);
     }
   }
 
+  function applyAppearance() {
+    document.documentElement.setAttribute('data-theme', settings.theme);
+    const themeColors = { light: '#ffffff', sepia: '#f4ecd8', dark: '#12151c', amoled: '#000000' };
+    $('meta-theme-color')?.setAttribute('content', themeColors[settings.theme] || '#12151c');
+    const root = document.documentElement.style;
+    root.setProperty('--reader-size', `${settings.fontSize}px`);
+    root.setProperty('--reader-lh', String(settings.lineHeight));
+    root.setProperty('--reader-para-gap', `${settings.paraGap}em`);
+    root.setProperty('--reader-brightness', String((settings.brightness || 95) / 100));
+    const padMap = { narrow: '0.7rem', normal: '1.15rem', wide: '1.85rem' };
+    root.setProperty('--reader-pad', padMap[settings.readerPadding] || '1.15rem');
+    root.setProperty('--reader-indent', settings.textIndent ? '1.5em' : '0em');
+    root.setProperty('--reader-font', settings.fontFamily === 'serif' ? 'Georgia, "Times New Roman", serif' : 'system-ui, -apple-system, "Segoe UI", sans-serif');
+
+    document.querySelectorAll('.theme-chip').forEach((btn) => btn.classList.toggle('active', btn.dataset.themePick === settings.theme));
+    $('range-font-size').value = settings.fontSize; $('val-font-size').textContent = settings.fontSize;
+    $('range-line-height').value = settings.lineHeight; $('val-line-height').textContent = settings.lineHeight;
+    $('range-para-gap').value = settings.paraGap; $('val-para-gap').textContent = settings.paraGap;
+    $('range-brightness').value = settings.brightness; $('val-brightness').textContent = settings.brightness;
+    $('select-font-family').value = settings.fontFamily;
+    $('select-reader-padding').value = settings.readerPadding || 'normal';
+    $('chk-text-indent').checked = Boolean(settings.textIndent);
+  }
+
+  function switchView(viewId) {
+    document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+    $(viewId).classList.add('active');
+    if (viewId !== 'view-reader') {
+      stopAutoScroll();
+      $('reader-toc-drawer').classList.add('hidden');
+      hideParaActions();
+    }
+  }
+
+  function openModal(id) { $(id).classList.remove('hidden'); }
+  function closeModal(id) { $(id).classList.add('hidden'); }
+
   // =========================================================================
-  // 9. EVENT LISTENERS
+  // 9. EVENT BINDINGS
   // =========================================================================
   function bindEvents() {
-    // Cloud Sync button
     $('btn-cloud-sync').addEventListener('click', () => syncFromCloud(false));
-
-    // Quick theme toggle
     $('btn-quick-theme').addEventListener('click', () => {
       settings.theme = settings.theme === 'dark' || settings.theme === 'amoled' ? 'light' : 'dark';
-      saveSettings();
-      applyAppearance();
+      saveSettings(); applyAppearance();
+    });
+    $('btn-dismiss-api-warn').addEventListener('click', () => {
+      settings.dismissApiWarning = true; saveSettings(); $('api-warning').classList.add('hidden');
     });
 
+    // Shelf filters
+    $('shelf-filters').addEventListener('click', (e) => {
+      const btn = e.target.closest('.pill');
+      if (!btn) return;
+      state.shelfFilter = btn.dataset.cat;
+      document.querySelectorAll('#shelf-filters .pill').forEach((p) => p.classList.toggle('active', p === btn));
+      renderLibrary();
+    });
+
+    // Resume Read / Listen
+    $('btn-resume-now').addEventListener('click', () => {
+      if (settings.lastNovelId && settings.lastChapterId) openReader(settings.lastNovelId, settings.lastChapterId);
+    });
+    $('btn-listen-resume').addEventListener('click', () => {
+      const nid = settings.lastListenNovelId || settings.lastNovelId;
+      const cid = settings.lastListenChapterId || settings.lastChapterId;
+      if (nid && cid) startListening(nid, cid);
+    });
+
+    // Trash Modal
+    const renderTrash = () => {
+      const el = $('trash-list');
+      el.innerHTML = '';
+      $('empty-trash').classList.toggle('hidden', state.trash.length > 0);
+      state.trash.slice().sort((a, b) => b.deletedAt - a.deletedAt).forEach((t) => {
+        const row = document.createElement('div');
+        row.className = 'chapter-item';
+        row.innerHTML = `
+          <div class="chapter-title">${escapeHtml(t.title)}</div>
+          <div class="chapter-meta-row">
+            <span class="muted small">${t.type === 'novel' ? 'Bộ truyện' : 'Chương'}</span>
+            <div class="btn-row">
+              <button class="btn btn-sm btn-primary btn-restore">Khôi phục</button>
+              <button class="btn btn-sm btn-danger btn-purge">Xóa hẳn</button>
+            </div>
+          </div>
+        `;
+        row.querySelector('.btn-restore').addEventListener('click', async () => {
+          if (t.type === 'novel') {
+            await dbSaveNovel(t.payload);
+          } else {
+            const n = getNovel(t.novelId);
+            if (n) { n.chapters.push(t.payload); sortChaptersInPlace(n.chapters); await dbSaveNovel(n); }
+          }
+          await dbDelete('trash', t.id);
+          state.trash = await dbGetAll('trash');
+          state.novels = (await dbGetAll('novels')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+          renderTrash(); renderLibrary();
+          if (state.currentNovelId) {
+            const cur = getNovel(state.currentNovelId);
+            if (cur) renderChaptersTab(cur);
+          }
+          showToast('Đã khôi phục!');
+        });
+        row.querySelector('.btn-purge').addEventListener('click', async () => {
+          await dbDelete('trash', t.id);
+          state.trash = await dbGetAll('trash');
+          renderTrash();
+        });
+        el.appendChild(row);
+      });
+    };
+    $('btn-open-trash').addEventListener('click', () => { renderTrash(); openModal('modal-trash'); });
+
     // Settings modal
-    const openSettingsModal = () => {
+    const openSettingsModal = async () => {
       $('setting-api-key').value = settings.apiKey;
-      const presetModels = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'];
-      if (presetModels.includes(settings.model)) {
+      const presets = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+      if (presets.includes(settings.model)) {
         $('setting-model').value = settings.model;
         $('setting-custom-model').classList.add('hidden');
       } else {
@@ -2247,65 +2717,71 @@ Quy tắc:
         $('setting-custom-model').value = settings.model;
         $('setting-custom-model').classList.remove('hidden');
       }
-      $('setting-custom-prompt').value = settings.customPrompt || '';
+      $('setting-gemini-tts-limit').value = settings.geminiTtsDailyLimit ?? 0;
+      $('setting-pregen-audio').checked = Boolean(settings.preGenerateNext);
       $('setting-pretranslate').checked = Boolean(settings.preTranslateNext);
-      $('setting-cloud-url').value = settings.cloudSyncUrl || './data/library.json';
+      $('setting-catalog-url').value = settings.catalogSyncUrl || './data/catalog.json';
       $('setting-gist-id').value = settings.gistId || '';
       $('setting-gist-token').value = settings.gistToken || '';
+      const stats = await getAudioCacheStats();
+      $('audio-cache-usage').textContent = `${(stats.totalBytes / (1024 * 1024)).toFixed(1)} MB / 240 MB (${stats.count} đoạn)`;
       openModal('modal-settings');
     };
-
     $('btn-open-settings').addEventListener('click', openSettingsModal);
     $('btn-goto-api').addEventListener('click', openSettingsModal);
-    $('btn-dismiss-api-warn').addEventListener('click', () => {
-      settings.dismissApiWarning = true;
-      saveSettings();
-      $('api-warning').classList.add('hidden');
-    });
+    $('setting-model').addEventListener('change', (e) => $('setting-custom-model').classList.toggle('hidden', e.target.value !== 'custom'));
 
-    $('setting-model').addEventListener('change', (e) => {
-      $('setting-custom-model').classList.toggle('hidden', e.target.value !== 'custom');
+    $('btn-clear-audio-cache').addEventListener('click', async () => {
+      const items = await dbGetAll('tts_audio');
+      for (const it of items) await dbDelete('tts_audio', it.key);
+      $('audio-cache-usage').textContent = '0.0 MB / 240 MB (0 đoạn)';
+      showToast('Đã dọn sạch bộ nhớ âm thanh tạm');
     });
 
     $('btn-save-settings').addEventListener('click', () => {
       settings.apiKey = $('setting-api-key').value.trim();
-      const selModel = $('setting-model').value;
-      settings.model =
-        selModel === 'custom'
-          ? $('setting-custom-model').value.trim() || 'gemini-3.5-flash'
-          : selModel;
-      settings.customPrompt = $('setting-custom-prompt').value.trim();
+      const selM = $('setting-model').value;
+      settings.model = selM === 'custom' ? ($('setting-custom-model').value.trim() || 'gemini-3.5-flash-lite') : selM;
+      settings.geminiTtsDailyLimit = Math.max(0, Number($('setting-gemini-tts-limit').value) || 0);
+      settings.preGenerateNext = $('setting-pregen-audio').checked;
       settings.preTranslateNext = $('setting-pretranslate').checked;
-      settings.cloudSyncUrl = $('setting-cloud-url').value.trim() || './data/library.json';
+      settings.catalogSyncUrl = $('setting-catalog-url').value.trim() || './data/catalog.json';
       settings.gistId = $('setting-gist-id').value.trim();
       settings.gistToken = $('setting-gist-token').value.trim();
+      state.preTranslateBlocked = false;
       saveSettings();
-      populateTTSVoices();
       closeModal('modal-settings');
       renderLibrary();
       showToast('Đã lưu cài đặt');
     });
 
-    // GitHub Gist 2-way progress sync
     $('btn-gist-pull').addEventListener('click', () => {
       settings.gistId = $('setting-gist-id').value.trim();
       settings.gistToken = $('setting-gist-token').value.trim();
-      saveSettings();
-      syncGistPull(false);
+      saveSettings(); syncGistPull(false);
     });
     $('btn-gist-push').addEventListener('click', () => {
       settings.gistId = $('setting-gist-id').value.trim();
       settings.gistToken = $('setting-gist-token').value.trim();
-      saveSettings();
-      syncGistPush(false);
+      saveSettings(); syncGistPush(false);
     });
 
-    // Backup Export / Import
-    $('btn-export-backup').addEventListener('click', () => {
+    // Full backup export/import (WITHOUT API keys, tokens, or temp audio)
+    $('btn-export-backup').addEventListener('click', async () => {
+      const userState = await dbGetAll('user_state');
+      const rawImgs = await dbGetAll('epub_images');
+      const images = {};
+      for (const rec of rawImgs) {
+        if (rec.blob) images[rec.key] = await blobToDataUrl(rec.blob);
+      }
       const payload = {
-        version: 1,
+        version: 2,
         exportedAt: new Date().toISOString(),
-        novels: state.novels
+        note: 'Không chứa API key, GitHub token hoặc âm thanh tạm.',
+        novels: state.novels,
+        bookmarks: state.bookmarks,
+        userState,
+        images
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -2314,480 +2790,604 @@ Quy tắc:
       a.download = `truyen-ai-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast('Đã xuất file sao lưu');
+      showToast('Đã xuất sao lưu đầy đủ (kèm ảnh & ghi chú)');
     });
 
     $('input-import-backup').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        const text = await file.text();
-        const parsed = JSON.parse(text);
-        if (!Array.isArray(parsed.novels)) throw new Error('File không đúng định dạng');
-        for (const n of parsed.novels) {
-          if (n.id && n.title) await dbSaveNovel(n);
+        const parsed = JSON.parse(await file.text());
+        if (!parsed || typeof parsed !== 'object') throw new Error('File không phải đối tượng JSON hợp lệ');
+        if (parsed.version !== undefined && ![1, 2].includes(Number(parsed.version))) {
+          throw new Error(`Phiên bản sao lưu không hỗ trợ (${parsed.version})`);
         }
-        state.novels = await dbGetAllNovels();
+        if (!Array.isArray(parsed.novels)) {
+          throw new Error('Thiếu danh sách truyện (novels)');
+        }
+        for (let i = 0; i < parsed.novels.length; i++) {
+          const n = parsed.novels[i];
+          if (!n || typeof n !== 'object' || !n.id || !n.title || !Array.isArray(n.chapters)) {
+            throw new Error(`Truyện tại vị trí #${i + 1} bị hỏng cấu trúc`);
+          }
+          for (let j = 0; j < n.chapters.length; j++) {
+            const c = n.chapters[j];
+            if (!c || typeof c !== 'object' || !c.id || typeof c.title !== 'string') {
+              throw new Error(`Chương #${j + 1} của truyện "${n.title}" không hợp lệ`);
+            }
+          }
+        }
+        if (parsed.bookmarks !== undefined) {
+          if (!Array.isArray(parsed.bookmarks)) throw new Error('Danh sách đánh dấu (bookmarks) không hợp lệ');
+          for (let i = 0; i < parsed.bookmarks.length; i++) {
+            const bm = parsed.bookmarks[i];
+            if (!bm || typeof bm !== 'object' || !bm.id || !bm.novelId || !bm.chapterId) {
+              throw new Error(`Đánh dấu tại vị trí #${i + 1} bị hỏng hoặc null`);
+            }
+          }
+        }
+        if (parsed.userState !== undefined) {
+          if (!Array.isArray(parsed.userState)) throw new Error('Dữ liệu tiến độ (userState) không hợp lệ');
+          for (let i = 0; i < parsed.userState.length; i++) {
+            const us = parsed.userState[i];
+            if (!us || typeof us !== 'object' || typeof us.key !== 'string' || !us.key) {
+              throw new Error(`Mục tiến độ tại vị trí #${i + 1} bị hỏng hoặc thiếu key`);
+            }
+          }
+        }
+        if (parsed.images !== undefined && (typeof parsed.images !== 'object' || parsed.images === null || Array.isArray(parsed.images))) {
+          throw new Error('Dữ liệu ảnh (images) không hợp lệ');
+        }
+
+        const decodedImages = [];
+        for (const [k, dataUrl] of Object.entries(parsed.images || {})) {
+          if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) {
+            throw new Error(`Ảnh "${k}" trong file sao lưu không hợp lệ`);
+          }
+          const res = await fetch(dataUrl);
+          if (!res.ok) throw new Error(`Không giải mã được ảnh "${k}"`);
+          decodedImages.push({ key: k, blob: await res.blob() });
+        }
+
+        // Merge with existing novels by default to protect device-only chapters & newer translations
+        const workingMap = new Map(state.novels.map((n) => [n.id, n]));
+        let addedChaps = 0, updatedChaps = 0, conflictChaps = 0, conflictGlossary = 0;
+
+        for (const impNovel of parsed.novels) {
+          const cur = workingMap.get(impNovel.id);
+          const base = cur
+            ? {
+                ...cur,
+                glossary: Array.isArray(cur.glossary) ? cur.glossary.map((g) => ({ ...g })) : [],
+                characters: Array.isArray(cur.characters) ? cur.characters.map((x) => ({ ...x })) : [],
+                illustrations: Array.isArray(cur.illustrations) ? cur.illustrations.map((x) => ({ ...x })) : [],
+                chapters: (cur.chapters || []).map((c) => ({ ...c }))
+              }
+            : { ...impNovel, chapters: [] };
+
+          if (cur) {
+            if (!base.cover && impNovel.cover) base.cover = impNovel.cover;
+            if (Array.isArray(impNovel.glossary)) {
+              const gRes = mergeGlossaryEntries(base.glossary, impNovel.glossary, 0);
+              base.glossary = gRes.merged;
+              conflictGlossary += gRes.conflicts;
+            }
+            for (const field of ['characters', 'illustrations']) {
+              if (Array.isArray(impNovel[field])) {
+                const seen = new Set(base[field].map((x) => x.id || x.name || x.url).filter(Boolean));
+                for (const item of impNovel[field]) {
+                  const key = item?.id || item?.name || item?.url;
+                  if (key && !seen.has(key)) {
+                    base[field].push({ ...item });
+                    seen.add(key);
+                  }
+                }
+              }
+            }
+          }
+
+          const chapMap = new Map(base.chapters.map((c, idx) => [c.id, idx]));
+
+          for (const ic of impNovel.chapters) {
+            const idx = chapMap.get(ic.id);
+            const icHasTrans = Boolean((ic.translated || '').trim());
+            if (idx === undefined) {
+              chapMap.set(ic.id, base.chapters.length);
+              base.chapters.push(ic);
+              addedChaps++;
+            } else {
+              const lc = base.chapters[idx];
+              const lcHasTrans = Boolean((lc.translated || '').trim());
+              const lcTime = Number(lc.translatedAt || 0);
+              const icTime = Number(ic.translatedAt || 0);
+
+              if (!icHasTrans && lcHasTrans) {
+                // Never overwrite existing translation with empty translation even if icTime > lcTime
+                if (!lc.raw && ic.raw) lc.raw = ic.raw;
+              } else if (lc.localEdited && lcHasTrans && icHasTrans && lc.translated !== ic.translated) {
+                // Always keep manually edited local translation as primary and offer conflict choice regardless of icTime
+                lc.conflictTranslation = ic.translated;
+                lc.conflictTitle = ic.title;
+                lc.conflictTranslatedAt = icTime;
+                conflictChaps++;
+              } else if (icHasTrans && (icTime > lcTime || !lcHasTrans)) {
+                const keepRaw = (ic.raw || '').trim() ? ic.raw : (lc.raw || '');
+                const keepTitle = (ic.title || '').trim() ? ic.title : lc.title;
+                base.chapters[idx] = { ...lc, ...ic, raw: keepRaw, title: keepTitle };
+                updatedChaps++;
+              } else if (lcHasTrans && icHasTrans && lc.translated !== ic.translated && icTime === lcTime) {
+                lc.conflictTranslation = ic.translated;
+                lc.conflictTitle = ic.title;
+                lc.conflictTranslatedAt = icTime;
+                conflictChaps++;
+              }
+            }
+          }
+          sortChaptersInPlace(base.chapters);
+          workingMap.set(impNovel.id, base);
+        }
+
+        const mergedNovels = parsed.novels
+          .map((n) => n.id)
+          .filter((id, i, arr) => arr.indexOf(id) === i)
+          .map((id) => workingMap.get(id));
+
+        // Filter userState progress entries so older timestamps NEVER overwrite newer local progress
+        const lsProgress = (() => {
+          try { return JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}'); } catch { return {}; }
+        })();
+        const existingUsAll = await dbGetAll('user_state');
+        const existingUsMap = new Map(existingUsAll.map((u) => [u.key, u]));
+        const safeUserMap = new Map();
+        let skippedProgress = 0;
+
+        for (const us of parsed.userState || []) {
+          if (us.key.startsWith('read:') || us.key.startsWith('listen:')) {
+            const impTs = Number(us.ts || 0);
+            if (!Number.isFinite(impTs) || impTs <= 0) { skippedProgress++; continue; }
+            if (us.key.startsWith('read:')) {
+              if (!isValidReadPercent(us.scrollPercent)) { skippedProgress++; continue; }
+            } else {
+              if (!isValidListenSeconds(us.seconds)) { skippedProgress++; continue; }
+            }
+            const dbTs = Number(existingUsMap.get(us.key)?.ts || 0);
+            const lsKey = us.key.startsWith('read:') ? us.key.slice(5) : us.key;
+            const lsTs = Number(lsProgress[lsKey]?.ts || 0);
+            const seenTs = Number(safeUserMap.get(us.key)?.ts || 0);
+            const currentMaxTs = Math.max(dbTs, lsTs, seenTs);
+            if (impTs > currentMaxTs) safeUserMap.set(us.key, us);
+            else skippedProgress++;
+          } else {
+            safeUserMap.set(us.key, us);
+          }
+        }
+        const safeUserState = Array.from(safeUserMap.values());
+
+        const ok = confirm(`Xác nhận gộp bản sao lưu (${parsed.novels.length} truyện):\n• Thêm mới: ${addedChaps} chương\n• Cập nhật mới hơn: ${updatedChaps} chương\n• Giữ để đối chiếu: ${conflictChaps} chương\n• Từ điển cần đối chiếu: ${conflictGlossary} mục\n• Tiến độ bỏ qua (cũ/lỗi): ${skippedProgress} mục\n(Các chương chỉ có trên máy sẽ được giữ nguyên)`);
+        if (!ok) { e.target.value = ''; return; }
+
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(['novels', 'bookmarks', 'user_state', 'epub_images'], 'readwrite');
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error('Lỗi ghi IndexedDB'));
+          tx.onabort = () => reject(tx.error || new Error('Giao dịch khôi phục bị hủy'));
+          try {
+            const sNovels = tx.objectStore('novels');
+            const sBm = tx.objectStore('bookmarks');
+            const sUs = tx.objectStore('user_state');
+            const sImg = tx.objectStore('epub_images');
+            for (const n of mergedNovels) sNovels.put(n);
+            for (const bm of parsed.bookmarks || []) sBm.put(bm);
+            for (const us of safeUserState) sUs.put(us);
+            for (const img of decodedImages) sImg.put(img);
+          } catch (innerErr) {
+            try { tx.abort(); } catch {}
+            reject(innerErr);
+          }
+        });
+
+        try {
+          for (const us of safeUserState) {
+            if (us.key.startsWith('read:')) {
+              lsProgress[us.key.slice(5)] = { scrollPercent: us.scrollPercent || 0, ts: us.ts };
+            } else if (us.key.startsWith('listen:')) {
+              lsProgress[us.key] = { seconds: us.seconds || 0, ts: us.ts };
+            }
+          }
+          localStorage.setItem(PROGRESS_KEY, JSON.stringify(lsProgress));
+        } catch {}
+
+        state.novels = (await dbGetAll('novels')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        state.bookmarks = await dbGetAll('bookmarks');
         renderLibrary();
         closeModal('modal-settings');
-        showToast(`Đã khôi phục ${parsed.novels.length} truyện`);
+        showToast(`Đã gộp ${parsed.novels.length} truyện (+${addedChaps} mới, ${conflictChaps} đối chiếu)`);
       } catch (err) {
-        showToast(`Lỗi nhập sao lưu: ${err.message}`, 3500);
+        showToast(`Lỗi nhập sao lưu (đã giữ nguyên dữ liệu cũ): ${err.message}`, 4000);
       }
       e.target.value = '';
     });
 
-    // Import EPUB / TXT directly from Library View (creates new novel)
+    // Novel Modal (Add / Edit + Cover)
+    $('btn-new-novel').addEventListener('click', () => {
+      state.editingNovelId = null;
+      state.pendingCoverUrl = '';
+      $('modal-novel-heading').textContent = 'Thêm truyện mới';
+      $('novel-title-input').value = '';
+      $('novel-category-input').value = 'reading';
+      $('novel-genre-input').value = 'tien-hiep';
+      $('novel-cover-preview').classList.add('hidden');
+      $('btn-delete-novel').classList.add('hidden');
+      openModal('modal-novel');
+    });
+    $('btn-novel-settings').addEventListener('click', () => {
+      const n = getNovel(state.currentNovelId);
+      if (!n) return;
+      state.editingNovelId = n.id;
+      state.pendingCoverUrl = n.cover || '';
+      $('modal-novel-heading').textContent = 'Sửa thông tin & Bìa truyện';
+      $('novel-title-input').value = n.title;
+      $('novel-category-input').value = n.category || 'reading';
+      $('novel-genre-input').value = n.genre || 'tien-hiep';
+      if (n.cover) {
+        $('novel-cover-preview').src = n.cover;
+        $('novel-cover-preview').classList.remove('hidden');
+      } else {
+        $('novel-cover-preview').classList.add('hidden');
+      }
+      $('btn-delete-novel').classList.remove('hidden');
+      openModal('modal-novel');
+    });
+    $('novel-cover-input').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      state.pendingCoverUrl = await blobToDataUrl(f);
+      $('novel-cover-preview').src = state.pendingCoverUrl;
+      $('novel-cover-preview').classList.remove('hidden');
+      e.target.value = '';
+    });
+    $('btn-clear-cover').addEventListener('click', () => {
+      state.pendingCoverUrl = '';
+      $('novel-cover-preview').classList.add('hidden');
+    });
+    $('btn-save-novel').addEventListener('click', async () => {
+      const title = $('novel-title-input').value.trim();
+      if (!title) { showToast('Nhập tên truyện'); return; }
+      const genre = $('novel-genre-input').value;
+      const category = $('novel-category-input').value;
+      if (state.editingNovelId) {
+        const n = getNovel(state.editingNovelId);
+        if (n) {
+          n.title = title; n.genre = genre; n.category = category; n.cover = state.pendingCoverUrl;
+          await dbSaveNovel(n);
+          $('novel-detail-title').textContent = title;
+        }
+      } else {
+        const n = { id: uid(), title, genre, category, cover: state.pendingCoverUrl, chapters: [], glossary: [], illustrations: [], characters: [], lastChapterId: null, updatedAt: Date.now() };
+        await dbSaveNovel(n);
+        state.novels = (await dbGetAll('novels')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        closeModal('modal-novel'); renderLibrary(); openNovelDetail(n.id);
+        return;
+      }
+      state.novels = (await dbGetAll('novels')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      closeModal('modal-novel'); renderLibrary();
+    });
+    $('btn-delete-novel').addEventListener('click', async () => {
+      const n = getNovel(state.editingNovelId);
+      if (!n || !confirm(`Chuyển "${n.title}" vào thùng rác?`)) return;
+      await dbPut('trash', { id: uid(), type: 'novel', novelId: n.id, title: n.title, payload: n, deletedAt: Date.now() });
+      await dbDelete('novels', n.id);
+      state.trash = await dbGetAll('trash');
+      state.novels = (await dbGetAll('novels')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      closeModal('modal-novel'); renderLibrary(); switchView('view-library');
+      showToast('Đã chuyển truyện vào Thùng rác');
+    });
+
+    // EPUB import from Library & Novel Detail
     $('input-library-epub').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      showToast('Đang đọc file truyện, vui lòng chờ...', 3000);
+      showToast('Đang đọc file truyện…', 3000);
       try {
-        let parsedTitle = file.name.replace(/\.(epub|txt)$/i, '');
-        let parsedChapters = [];
+        let title = file.name.replace(/\.(epub|txt)$/i, '');
+        let cover = '';
+        let parsed = [];
         if (/\.epub$/i.test(file.name)) {
-          const res = await parseEpubFile(file);
-          parsedTitle = res.title;
-          parsedChapters = res.chapters;
+          const r = await parseEpubFile(file);
+          title = r.title; cover = r.cover; parsed = r.chapters;
         } else {
-          const text = await file.text();
-          parsedChapters = splitChapters(text, 'Chương 1');
+          parsed = splitChapters(await file.text(), 'Chương 1');
         }
-        if (parsedChapters.length === 0) throw new Error('Không tìm thấy chương nào trong file');
-
-        const newNovel = {
-          id: uid(),
-          title: parsedTitle,
-          genre: 'sat-nghia',
-          chapters: parsedChapters.map((c, idx) => ({
-            id: `ch-${String(idx + 1).padStart(4, '0')}`,
-            title: c.title || `Chương ${idx + 1}`,
-            raw: c.raw,
-            translated: '',
-            scrollPercent: 0
-          })),
-          glossary: [],
-          lastChapterId: null,
-          updatedAt: Date.now()
+        if (!parsed.length) throw new Error('Không tìm thấy chương nào');
+        const n = {
+          id: uid(), title, genre: 'sat-nghia', category: 'reading', cover,
+          chapters: parsed.map((c, i) => ({ id: `ch-${String(i + 1).padStart(4, '0')}`, title: c.title || `Chương ${i + 1}`, raw: c.raw, translated: '' })),
+          glossary: [], illustrations: [], characters: [], lastChapterId: null, updatedAt: Date.now()
         };
-        await dbSaveNovel(newNovel);
-        state.novels = await dbGetAllNovels();
-        renderLibrary();
-        openNovelDetail(newNovel.id);
-        showToast(`📂 Đã nhập "${parsedTitle}" (${parsedChapters.length} chương)!`, 3500);
+        await dbSaveNovel(n);
+        state.novels = (await dbGetAll('novels')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        renderLibrary(); openNovelDetail(n.id);
+        showToast(`📂 Đã nhập "${title}" (${parsed.length} chương)!`);
       } catch (err) {
         showToast(`Lỗi nhập file: ${err.message}`, 4000);
       }
       e.target.value = '';
     });
 
-    // Import EPUB / TXT into current novel
     $('input-novel-epub').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       const novel = getNovel(state.currentNovelId);
       if (!file || !novel) return;
-      $('epub-import-status').textContent = 'Đang giải nén và tách chương...';
+      $('epub-import-status').textContent = 'Đang giải nén…';
       try {
-        let parsedChapters = [];
+        let parsed = [];
         if (/\.epub$/i.test(file.name)) {
-          const res = await parseEpubFile(file);
-          parsedChapters = res.chapters;
+          const r = await parseEpubFile(file);
+          if (r.cover && !novel.cover) novel.cover = r.cover;
+          parsed = r.chapters;
         } else {
-          const text = await file.text();
-          parsedChapters = splitChapters(text, `Chương ${(novel.chapters?.length || 0) + 1}`);
+          parsed = splitChapters(await file.text(), `Chương ${novel.chapters.length + 1}`);
         }
-        if (parsedChapters.length === 0) throw new Error('Không tách được chương nào');
-
         const base = novel.chapters.length;
-        novel.chapters.push(
-          ...parsedChapters.map((c, idx) => ({
-            id: `ch-${String(base + idx + 1).padStart(4, '0')}-${uid().slice(-3)}`,
-            title: c.title || `Chương ${base + idx + 1}`,
-            raw: c.raw,
-            translated: '',
-            scrollPercent: 0
-          }))
-        );
+        novel.chapters.push(...parsed.map((c, i) => ({ id: `ch-${String(base + i + 1).padStart(4, '0')}-${uid().slice(-3)}`, title: c.title || `Chương ${base + i + 1}`, raw: c.raw, translated: '' })));
         await dbSaveNovel(novel);
         renderChaptersTab(novel);
         document.querySelector('.tab[data-tab="chapters"]').click();
         $('epub-import-status').textContent = '';
-        showToast(`📂 Đã thêm ${parsedChapters.length} chương vào mục lục!`, 3500);
+        showToast(`📂 Đã thêm ${parsed.length} chương!`);
       } catch (err) {
         $('epub-import-status').textContent = `❌ ${err.message}`;
       }
       e.target.value = '';
     });
 
-    // Resume reading
-    $('btn-resume-now').addEventListener('click', () => {
-      if (settings.lastNovelId && settings.lastChapterId) {
-        openReader(settings.lastNovelId, settings.lastChapterId);
-      }
-    });
-
-    // New / Edit Novel Modal
-    $('btn-new-novel').addEventListener('click', () => {
-      state.editingNovelId = null;
-      $('modal-novel-heading').textContent = 'Thêm truyện mới';
-      $('novel-title-input').value = '';
-      $('novel-genre-input').value = 'tien-hiep';
-      $('btn-delete-novel').classList.add('hidden');
-      openModal('modal-novel');
-    });
-
-    $('btn-novel-settings').addEventListener('click', () => {
-      const novel = getNovel(state.currentNovelId);
-      if (!novel) return;
-      state.editingNovelId = novel.id;
-      $('modal-novel-heading').textContent = 'Sửa thông tin truyện';
-      $('novel-title-input').value = novel.title;
-      $('novel-genre-input').value = novel.genre || 'tien-hiep';
-      $('btn-delete-novel').classList.remove('hidden');
-      openModal('modal-novel');
-    });
-
-    $('btn-save-novel').addEventListener('click', async () => {
-      const title = $('novel-title-input').value.trim();
-      if (!title) {
-        showToast('Vui lòng nhập tên truyện');
-        return;
-      }
-      const genre = $('novel-genre-input').value;
-
-      if (state.editingNovelId) {
-        const novel = getNovel(state.editingNovelId);
-        if (novel) {
-          novel.title = title;
-          novel.genre = genre;
-          await dbSaveNovel(novel);
-          $('novel-detail-title').textContent = title;
-        }
-      } else {
-        const newNovel = {
-          id: uid(),
-          title,
-          genre,
-          chapters: [],
-          glossary: [],
-          lastChapterId: null,
-          updatedAt: Date.now()
-        };
-        await dbSaveNovel(newNovel);
-        state.novels = await dbGetAllNovels();
-        closeModal('modal-novel');
-        renderLibrary();
-        openNovelDetail(newNovel.id);
-        return;
-      }
-
-      state.novels = await dbGetAllNovels();
-      closeModal('modal-novel');
-      renderLibrary();
-    });
-
-    $('btn-delete-novel').addEventListener('click', async () => {
-      if (!state.editingNovelId) return;
-      if (!confirm('Bạn có chắc muốn xóa bộ truyện này và toàn bộ các chương bên trong?')) return;
-      await dbDeleteNovel(state.editingNovelId);
-      state.novels = await dbGetAllNovels();
-      closeModal('modal-novel');
-      renderLibrary();
-      switchView('view-library');
-      showToast('Đã xóa truyện');
-    });
-
-    // Novel Detail navigation & tabs
-    $('btn-back-library').addEventListener('click', () => {
-      renderLibrary();
-      switchView('view-library');
-    });
-
-    document.querySelectorAll('.tab').forEach((tabBtn) => {
-      tabBtn.addEventListener('click', () => {
-        const target = tabBtn.dataset.tab;
+    // Novel detail tabs & search
+    $('btn-back-library').addEventListener('click', () => { renderLibrary(); switchView('view-library'); });
+    document.querySelectorAll('.tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
         document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
         document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-        tabBtn.classList.add('active');
-        $(`tab-${target}`).classList.add('active');
+        btn.classList.add('active');
+        $(`tab-${btn.dataset.tab}`).classList.add('active');
       });
     });
 
-    // Fetch URL
-    $('btn-fetch-url').addEventListener('click', async () => {
-      const url = $('import-url').value.trim();
-      if (!url) {
-        showToast('Hãy dán link web vào ô');
-        return;
-      }
-      const btn = $('btn-fetch-url');
-      btn.disabled = true;
-      $('fetch-status').textContent = 'Đang tải nội dung trang web...';
-      try {
-        const { title, text } = await fetchWebChapter(url);
-        if (title && !$('import-title').value.trim()) {
-          $('import-title').value = title;
-        }
-        $('import-text').value = text;
-        $('fetch-status').textContent = '✅ Đã lấy được nội dung! Kiểm tra rồi bấm Lưu / Dịch.';
-      } catch (err) {
-        $('fetch-status').textContent = `❌ ${err.message}`;
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
-    // Add chapters (Save only / Save & Translate)
-    const handleAddChapters = async (translateNow) => {
-      const novel = getNovel(state.currentNovelId);
-      if (!novel) return;
-      const rawText = $('import-text').value.trim();
-      if (!rawText) {
-        showToast('Vui lòng dán nội dung truyện');
-        return;
-      }
-
-      const fallbackTitle =
-        $('import-title').value.trim() ||
-        `Chương ${(novel.chapters?.length || 0) + 1}`;
-      const split = splitChapters(rawText, fallbackTitle);
-
-      const newChapters = split.map((item, i) => ({
-        id: uid(),
-        title: item.title || `Chương ${(novel.chapters?.length || 0) + i + 1}`,
-        raw: item.raw,
-        translated: '',
-        scrollPercent: 0
-      }));
-
-      novel.chapters.push(...newChapters);
-      await dbSaveNovel(novel);
-
-      $('import-title').value = '';
-      $('import-text').value = '';
-      $('import-url').value = '';
-      $('fetch-status').textContent = '';
-
-      renderChaptersTab(novel);
-      // Switch to chapters tab
-      document.querySelector('.tab[data-tab="chapters"]').click();
-      showToast(`Đã thêm ${newChapters.length} chương vào mục lục`);
-
-      if (translateNow) {
-        await runBatchTranslate(novel, newChapters);
-      }
-    };
-
-    $('btn-add-only').addEventListener('click', () => handleAddChapters(false));
-    $('btn-add-and-translate').addEventListener('click', () => handleAddChapters(true));
-
-    // Batch translate
-    $('btn-batch-translate').addEventListener('click', async () => {
-      const novel = getNovel(state.currentNovelId);
-      if (!novel) return;
-      const pending = (novel.chapters || []).filter((c) => !c.translated);
-      if (pending.length === 0) {
-        showToast('Tất cả chương đều đã được dịch!');
-        return;
-      }
-      await runBatchTranslate(novel, pending);
-    });
-
-    $('btn-batch-cancel').addEventListener('click', () => {
-      state.batchCancel = true;
-      showToast('Đang dừng sau chương hiện tại...');
-    });
-
     $('btn-novel-continue').addEventListener('click', () => {
-      const novel = getNovel(state.currentNovelId);
-      if (novel && novel.lastChapterId) {
-        openReader(novel.id, novel.lastChapterId);
-      }
+      const n = getNovel(state.currentNovelId);
+      if (n?.lastChapterId) openReader(n.id, n.lastChapterId);
     });
-
     $('btn-sort-chapters').addEventListener('click', async () => {
-      const novel = getNovel(state.currentNovelId);
-      if (!novel) return;
+      const n = getNovel(state.currentNovelId);
+      if (!n) return;
       state.chapterSortDesc = !state.chapterSortDesc;
-      sortChaptersInPlace(novel.chapters);
-      await dbSaveNovel(novel);
-      renderChaptersTab(novel);
-      showToast(state.chapterSortDesc ? 'Đang xếp: Chương mới nhất lên đầu' : 'Đang xếp: Thứ tự tăng dần');
+      sortChaptersInPlace(n.chapters);
+      await dbSaveNovel(n);
+      renderChaptersTab(n);
+    });
+    $('chapter-search').addEventListener('input', () => {
+      const n = getNovel(state.currentNovelId);
+      if (n) renderChaptersTab(n);
     });
 
-    $('chapter-search').addEventListener('input', () => {
-      const novel = getNovel(state.currentNovelId);
-      if (novel) renderChaptersTab(novel);
+    $('btn-global-search').addEventListener('click', () => {
+      const n = getNovel(state.currentNovelId);
+      const q = $('global-search-input').value.trim().toLowerCase();
+      const resEl = $('global-search-results');
+      resEl.innerHTML = '';
+      if (!n || !q) return;
+      let hits = 0;
+      for (const c of n.chapters || []) {
+        const hay = (c.translated || c.raw || '');
+        const pos = hay.toLowerCase().indexOf(q);
+        if (pos !== -1) {
+          hits++;
+          const snippet = hay.slice(Math.max(0, pos - 40), pos + 80).replace(/\n+/g, ' ');
+          const row = document.createElement('div');
+          row.className = 'chapter-item';
+          row.innerHTML = `<div class="chapter-title">${escapeHtml(c.title)}</div><div class="muted small">…${escapeHtml(snippet)}…</div>`;
+          row.addEventListener('click', () => openReader(n.id, c.id));
+          resEl.appendChild(row);
+          if (hits >= 40) break;
+        }
+      }
+      if (!hits) resEl.innerHTML = '<p class="muted small">Không tìm thấy kết quả.</p>';
     });
+
+    // Import text & batch translate
+    const addTextChapters = async (translateNow) => {
+      const n = getNovel(state.currentNovelId);
+      const raw = $('import-text').value.trim();
+      if (!n || !raw) { showToast('Nhập nội dung truyện'); return; }
+      const split = splitChapters(raw, $('import-title').value.trim() || `Chương ${n.chapters.length + 1}`);
+      const added = split.map((s, i) => ({ id: uid(), title: s.title || `Chương ${n.chapters.length + i + 1}`, raw: s.raw, translated: '' }));
+      n.chapters.push(...added);
+      await dbSaveNovel(n);
+      $('import-title').value = ''; $('import-text').value = '';
+      renderChaptersTab(n);
+      document.querySelector('.tab[data-tab="chapters"]').click();
+      showToast(`Đã thêm ${added.length} chương`);
+      if (translateNow) await runBatchTranslate(n, added);
+    };
+    $('btn-add-only').addEventListener('click', () => addTextChapters(false));
+    $('btn-add-and-translate').addEventListener('click', () => addTextChapters(true));
+    $('btn-batch-translate').addEventListener('click', async () => {
+      const n = getNovel(state.currentNovelId);
+      const pending = (n?.chapters || []).filter((c) => !c.translated);
+      if (!pending.length) { showToast('Tất cả chương đã dịch!'); return; }
+      await runBatchTranslate(n, pending);
+    });
+    $('btn-batch-cancel').addEventListener('click', () => { state.batchCancel = true; });
 
     // Glossary
     $('btn-add-glossary').addEventListener('click', async () => {
-      const novel = getNovel(state.currentNovelId);
-      if (!novel) return;
+      const n = getNovel(state.currentNovelId);
       const src = $('glossary-src').value.trim();
       const dst = $('glossary-dst').value.trim();
-      if (!src || !dst) {
-        showToast('Nhập cả tên gốc và tên chuẩn');
-        return;
-      }
-      novel.glossary = novel.glossary || [];
-      novel.glossary.push({ src, dst });
-      await dbSaveNovel(novel);
-      $('glossary-src').value = '';
-      $('glossary-dst').value = '';
-      renderGlossaryTab(novel);
+      if (!n || !src || !dst) return;
+      const prev = (n.glossary || []).find((g) => g.src === src);
+      const now = Math.max(Date.now(), Number(prev?.updatedAt || 0) + 1);
+      n.glossary = mergeGlossaryEntries(n.glossary || [], [{ src, dst, updatedAt: now }], 0).merged;
+      await dbSaveNovel(n);
+      $('glossary-src').value = ''; $('glossary-dst').value = '';
+      renderGlossaryTab(n);
     });
-
     $('btn-add-glossary-bulk').addEventListener('click', async () => {
-      const novel = getNovel(state.currentNovelId);
-      if (!novel) return;
-      const raw = $('glossary-bulk').value.trim();
-      if (!raw) {
-        showToast('Hãy dán danh sách tên vào ô');
-        return;
-      }
-      novel.glossary = novel.glossary || [];
-      let added = 0;
-      for (const line of raw.split(/\r?\n/)) {
-        const sepIdx = line.includes('=') ? line.indexOf('=') : line.indexOf(':');
-        if (sepIdx > 0) {
-          const src = line.slice(0, sepIdx).trim();
-          const dst = line.slice(sepIdx + 1).trim();
-          if (src && dst) {
-            novel.glossary.push({ src, dst });
-            added++;
-          }
+      const n = getNovel(state.currentNovelId);
+      if (!n) return;
+      const incoming = [];
+      const maxExisting = (n.glossary || []).reduce((m, g) => Math.max(m, Number(g.updatedAt || 0)), 0);
+      const now = Math.max(Date.now(), maxExisting + 1);
+      for (const line of $('glossary-bulk').value.split(/\r?\n/)) {
+        const sep = line.includes('=') ? line.indexOf('=') : line.indexOf(':');
+        if (sep > 0) {
+          const src = line.slice(0, sep).trim();
+          const dst = line.slice(sep + 1).trim();
+          if (src && dst) incoming.push({ src, dst, updatedAt: now });
         }
       }
-      if (added === 0) {
-        showToast('Không tìm thấy dòng hợp lệ dạng "Tên gốc = Tên chuẩn"');
-        return;
-      }
-      await dbSaveNovel(novel);
-      $('glossary-bulk').value = '';
-      renderGlossaryTab(novel);
-      showToast(`Đã thêm ${added} mục vào từ điển`);
+      n.glossary = mergeGlossaryEntries(n.glossary || [], incoming, now).merged;
+      await dbSaveNovel(n); $('glossary-bulk').value = ''; renderGlossaryTab(n);
+      showToast(`Đã thêm ${incoming.length} từ`);
     });
 
-    // Reader controls
-    $('btn-reader-back').addEventListener('click', () => {
-      saveCurrentScrollPosition(true);
-      openNovelDetail(state.currentNovelId);
-    });
-    $('btn-reader-toc').addEventListener('click', openTocDrawer);
-    $('btn-close-drawer').addEventListener('click', closeTocDrawer);
-    $('drawer-backdrop').addEventListener('click', closeTocDrawer);
-    $('drawer-chapter-search').addEventListener('input', renderTocDrawerList);
-
-    $('btn-reader-tts').addEventListener('click', () => {
-      if (state.tts.active) stopTTS();
-      else startTTS(false);
-    });
-    $('btn-tts-playpause').addEventListener('click', togglePauseTTS);
-    $('btn-tts-stop').addEventListener('click', stopTTS);
-    $('tts-rate').addEventListener('input', (e) => {
-      settings.ttsRate = Number(e.target.value);
-      $('tts-rate-val').textContent = `${settings.ttsRate}x`;
-      saveSettings();
-      if (state.tts.active && !state.tts.paused) {
-        if (state.tts.mode === 'ai' && state.tts.audio) {
-          state.tts.audio.playbackRate = settings.ttsRate;
-        } else {
-          speakNextParagraph(true);
-        }
-      }
-    });
-    $('tts-voice-select').addEventListener('change', (e) => {
-      settings.ttsVoiceURI = e.target.value;
-      saveSettings();
-      if (state.tts.active) {
-        const curIdx = state.tts.mode === 'ai'
-          ? (state.tts.chunks[state.tts.chunkIdx]?.start ?? 0)
-          : state.tts.index;
-        stopTTS();
-        startTTS(false, curIdx);
-      }
-    });
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.addEventListener('voiceschanged', populateTTSVoices);
-    }
-    $('chk-auto-next').addEventListener('change', (e) => {
-      settings.autoNext = e.target.checked;
-      saveSettings();
-    });
-    $('sleep-timer-select').addEventListener('change', (e) => setSleepTimer(e.target.value));
-
+    // Reader controls & Paragraph Context Actions
+    $('btn-reader-back').addEventListener('click', () => { saveCurrentScrollPosition(true); openNovelDetail(state.currentNovelId); });
+    $('btn-reader-tts').addEventListener('click', () => startListening(state.currentNovelId, state.currentChapterId));
     $('btn-reader-toggle-src').addEventListener('click', () => {
-      const novel = getNovel(state.currentNovelId);
-      const chap = getChapter(novel, state.currentChapterId);
-      if (!chap || !chap.translated) {
-        showToast('Chương này chưa có bản dịch');
-        return;
-      }
+      const n = getNovel(state.currentNovelId);
+      const c = getChapter(n, state.currentChapterId);
+      if (!c?.translated) { showToast('Chương chưa có bản dịch'); return; }
       state.showRawInReader = !state.showRawInReader;
-      renderReaderContent(novel, chap);
+      renderReaderContent(n, c);
     });
-
     $('btn-reader-appearance').addEventListener('click', () => openModal('modal-appearance'));
 
-    // Tap reading area: if TTS active & tapped a paragraph -> jump TTS there; else toggle floating bars
-    $('reader-content-wrap').addEventListener('click', (e) => {
-      if (e.target.closest('button')) return;
-      if (state.tts.active) {
-        let tappedNode = e.target.closest('#reader-body p, #reader-body .quote-line');
-        if (!tappedNode) {
-          const quoteBlock = e.target.closest('#reader-body .reader-quote');
-          if (quoteBlock) tappedNode = quoteBlock.querySelector('.quote-line');
-        }
-        if (tappedNode) {
-          const idx = state.tts.nodes.indexOf(tappedNode);
-          if (idx !== -1) {
-            if (state.tts.mode === 'ai') {
-              startTTS(false, idx);
-            } else {
-              state.tts.index = idx;
-              state.tts.paused = false;
-              $('btn-tts-playpause').textContent = '⏸ Dừng';
-              updateMediaSession(true);
-              updateAutoScrollPill();
-              speakNextParagraph(true);
-            }
-            return;
-          }
-        }
-      }
-      setBarsVisible(!state.barsVisible);
+    // Conflict buttons
+    $('btn-keep-local-ver').addEventListener('click', async () => {
+      const n = getNovel(state.currentNovelId);
+      const c = getChapter(n, state.currentChapterId);
+      if (!c) return;
+      delete c.conflictTranslation; delete c.conflictTitle; delete c.conflictTranslatedAt;
+      c.translatedAt = Date.now(); c.localEdited = true;
+      await dbSaveNovel(n);
+      renderReaderContent(n, c);
+      showToast('Đã giữ bản dịch trên máy');
+    });
+    $('btn-use-cloud-ver').addEventListener('click', async () => {
+      const n = getNovel(state.currentNovelId);
+      const c = getChapter(n, state.currentChapterId);
+      if (!c?.conflictTranslation) return;
+      c.translated = c.conflictTranslation;
+      if (c.conflictTitle) c.title = c.conflictTitle;
+      c.translatedAt = c.conflictTranslatedAt || Date.now();
+      c.localEdited = false;
+      delete c.conflictTranslation; delete c.conflictTitle; delete c.conflictTranslatedAt;
+      await dbSaveNovel(n);
+      renderReaderContent(n, c);
+      showToast('Đã cập nhật theo bản GitHub');
     });
 
-    // Horizontal swipe left/right to switch chapters
-    let swipeStartX = 0;
-    let swipeStartY = 0;
-    let swipeStartTime = 0;
-    const scroller = $('reader-scroll-area');
-    scroller.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 1) {
-        swipeStartX = e.touches[0].clientX;
-        swipeStartY = e.touches[0].clientY;
-        swipeStartTime = Date.now();
+    // Tap paragraph while bars visible -> show Bookmark / Note / Listen from here; else toggle bars
+    $('reader-content-wrap').addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      const para = e.target.closest('#reader-body p, #reader-body .quote-line');
+      if (para && state.barsVisible) {
+        const nodes = Array.from(document.querySelectorAll('#reader-body p, #reader-body .quote-line'));
+        const idx = nodes.indexOf(para);
+        if (idx !== -1) {
+          hideParaActions();
+          state.selectedParaIdx = idx;
+          para.classList.add('para-selected');
+          $('para-action-bar').classList.remove('hidden');
+          return;
+        }
       }
-      if (state.autoScroll.active) {
-        clearTimeout(state.autoScroll.resumeTimer);
-        state.autoScroll.touching = true;
-      }
-    }, { passive: true });
+      hideParaActions();
+      setBarsVisible(!state.barsVisible);
+    });
+    $('btn-para-close').addEventListener('click', hideParaActions);
+    $('btn-para-bookmark').addEventListener('click', async () => {
+      if (state.selectedParaIdx < 0) return;
+      const n = getNovel(state.currentNovelId);
+      const c = getChapter(n, state.currentChapterId);
+      const nodes = document.querySelectorAll('#reader-body p, #reader-body .quote-line');
+      const snippet = (nodes[state.selectedParaIdx]?.textContent || '').trim().slice(0, 100);
+      await dbPut('bookmarks', { id: uid(), novelId: n.id, chapterId: c.id, chapterTitle: c.title, paraIdx: state.selectedParaIdx, snippet, note: '', createdAt: Date.now() });
+      state.bookmarks = await dbGetAll('bookmarks');
+      hideParaActions();
+      showToast('🔖 Đã đánh dấu đoạn văn');
+    });
+    $('btn-para-note').addEventListener('click', async () => {
+      if (state.selectedParaIdx < 0) return;
+      const note = prompt('Nhập ghi chú cho đoạn này:');
+      if (note === null) return;
+      const n = getNovel(state.currentNovelId);
+      const c = getChapter(n, state.currentChapterId);
+      const nodes = document.querySelectorAll('#reader-body p, #reader-body .quote-line');
+      const snippet = (nodes[state.selectedParaIdx]?.textContent || '').trim().slice(0, 100);
+      await dbPut('bookmarks', { id: uid(), novelId: n.id, chapterId: c.id, chapterTitle: c.title, paraIdx: state.selectedParaIdx, snippet, note: note.trim(), createdAt: Date.now() });
+      state.bookmarks = await dbGetAll('bookmarks');
+      hideParaActions();
+      showToast('📝 Đã lưu ghi chú');
+    });
+    $('btn-para-listen').addEventListener('click', () => {
+      const idx = state.selectedParaIdx;
+      hideParaActions();
+      if (idx >= 0) startListening(state.currentNovelId, state.currentChapterId, idx);
+    });
 
+    // Quick TOC Drawer
+    const renderDrawer = () => {
+      const n = getNovel(state.currentNovelId);
+      if (!n) return;
+      const q = ($('drawer-chapter-search').value || '').trim().toLowerCase();
+      const el = $('drawer-chapter-list');
+      el.innerHTML = '';
+      (n.chapters || []).forEach((c, i) => {
+        if (q && !c.title.toLowerCase().includes(q) && !String(i + 1).includes(q)) return;
+        const isCur = c.id === state.currentChapterId;
+        const item = document.createElement('div');
+        item.className = `drawer-item ${isCur ? 'is-current' : ''}`;
+        item.innerHTML = `<span class="drawer-item-text">${i + 1}. ${escapeHtml(c.title)}</span>`;
+        item.addEventListener('click', () => {
+          $('reader-toc-drawer').classList.add('hidden');
+          if (!isCur) openReader(n.id, c.id);
+        });
+        el.appendChild(item);
+      });
+    };
+    $('btn-reader-toc').addEventListener('click', () => {
+      $('drawer-chapter-search').value = '';
+      renderDrawer();
+      $('reader-toc-drawer').classList.remove('hidden');
+      requestAnimationFrame(() => $('drawer-chapter-list').querySelector('.is-current')?.scrollIntoView({ block: 'center' }));
+    });
+    $('btn-close-drawer').addEventListener('click', () => $('reader-toc-drawer').classList.add('hidden'));
+    $('drawer-backdrop').addEventListener('click', () => $('reader-toc-drawer').classList.add('hidden'));
+    $('drawer-chapter-search').addEventListener('input', renderDrawer);
+
+    // Scroll & Auto-Scroll & Swipe
+    const scroller = $('reader-scroll-area');
+    let scrollSaveTimer = null;
+    let lastUi = 0;
+    let lastSync = 0;
+    let swX = 0, swY = 0, swT = 0;
+
+    scroller.addEventListener('touchstart', (e) => {
+      userManualScrollAt = Date.now();
+      if (e.touches.length === 1) { swX = e.touches[0].clientX; swY = e.touches[0].clientY; swT = Date.now(); }
+      if (state.autoScroll.active) { clearTimeout(state.autoScroll.resumeTimer); state.autoScroll.touching = true; }
+    }, { passive: true });
+    scroller.addEventListener('wheel', () => { userManualScrollAt = Date.now(); }, { passive: true });
     scroller.addEventListener('touchend', (e) => {
       if (e.changedTouches.length === 1) {
-        const dx = e.changedTouches[0].clientX - swipeStartX;
-        const dy = e.changedTouches[0].clientY - swipeStartY;
-        const dt = Date.now() - swipeStartTime;
-        if (dt < 500 && Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 2.2) {
-          if (dx < 0) navigateChapter(1);
-          else navigateChapter(-1);
+        const dx = e.changedTouches[0].clientX - swX;
+        const dy = e.changedTouches[0].clientY - swY;
+        if (Date.now() - swT < 500 && Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 2.2) {
+          navigateChapter(dx < 0 ? 1 : -1);
         }
       }
       if (state.autoScroll.active && state.autoScroll.touching) {
-        clearTimeout(state.autoScroll.resumeTimer);
         state.autoScroll.resumeTimer = setTimeout(() => {
           state.autoScroll.exactTop = scroller.scrollTop;
           state.autoScroll.touching = false;
@@ -2796,161 +3396,219 @@ Quy tắc:
       }
       saveCurrentScrollPosition(false);
     }, { passive: true });
-
-    // Scroll position tracking: throttle UI & storage writes so auto-scroll stays silky 60/120fps
-    let lastUiUpdate = 0;
-    let lastSyncSave = 0;
     scroller.addEventListener('scroll', () => {
+      if (state.restoringScroll) return;
       const now = performance.now();
-      if (now - lastUiUpdate >= 200) {
-        lastUiUpdate = now;
+      if (now - lastUi >= 200) {
+        lastUi = now;
         updateReaderProgressUI();
-        const maxScroll = scroller.scrollHeight - scroller.clientHeight;
-        if (maxScroll > 0 && scroller.scrollTop / maxScroll >= 0.25) {
-          maybePreTranslateNextChapter();
-        }
+        const max = scroller.scrollHeight - scroller.clientHeight;
+        if (max > 0 && scroller.scrollTop / max >= 0.25) maybePreTranslateNextChapter();
       }
-      if (now - lastSyncSave >= 1200) {
-        lastSyncSave = now;
-        saveCurrentScrollPosition(false);
-      }
+      if (now - lastSync >= 1200) { lastSync = now; saveCurrentScrollPosition(false); }
       clearTimeout(scrollSaveTimer);
       scrollSaveTimer = setTimeout(() => saveCurrentScrollPosition(true), 5000);
     }, { passive: true });
 
     $('autoscroll-pill').addEventListener('click', () => {
-      if (state.tts.active) {
-        togglePauseTTS();
-        return;
-      }
       if (!state.autoScroll.active) return;
       state.autoScroll.pausedByUser = !state.autoScroll.pausedByUser;
       state.autoScroll.exactTop = scroller.scrollTop;
       state.autoScroll.lastTime = performance.now();
       updateAutoScrollPill();
     });
-
     $('reader-progress-slider').addEventListener('input', (e) => {
-      const pct = Number(e.target.value) / 100;
-      const maxScroll = scroller.scrollHeight - scroller.clientHeight;
-      const targetTop = Math.round(pct * maxScroll);
-      scroller.scrollTop = targetTop;
-      state.autoScroll.exactTop = targetTop;
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      const t = Math.round((Number(e.target.value) / 100) * max);
+      scroller.scrollTop = t; state.autoScroll.exactTop = t;
     });
-
-    $('btn-toggle-autoscroll').addEventListener('click', () => {
-      if (state.autoScroll.active) stopAutoScroll();
-      else startAutoScroll();
-    });
-
-    const applySpeedPct = (val) => {
-      const clamped = Math.min(100, Math.max(1, Number(val) || 25));
-      settings.autoScrollSpeed = clamped;
-      $('autoscroll-speed').value = clamped;
-      $('autoscroll-speed-val').textContent = `${clamped}%`;
+    $('btn-toggle-autoscroll').addEventListener('click', () => state.autoScroll.active ? stopAutoScroll() : startAutoScroll());
+    const applySpd = (v) => {
+      const c = Math.min(100, Math.max(1, Number(v) || 25));
+      settings.autoScrollSpeed = c; $('autoscroll-speed').value = c; $('autoscroll-speed-val').textContent = `${c}%`;
       saveSettings();
     };
-    $('autoscroll-speed').addEventListener('input', (e) => applySpeedPct(e.target.value));
-    $('btn-speed-down').addEventListener('click', () => applySpeedPct((Number(settings.autoScrollSpeed) || 25) - 1));
-    $('btn-speed-up').addEventListener('click', () => applySpeedPct((Number(settings.autoScrollSpeed) || 25) + 1));
+    $('autoscroll-speed').addEventListener('input', (e) => applySpd(e.target.value));
+    $('btn-speed-down').addEventListener('click', () => applySpd((Number(settings.autoScrollSpeed) || 25) - 1));
+    $('btn-speed-up').addEventListener('click', () => applySpd((Number(settings.autoScrollSpeed) || 25) + 1));
+    $('chk-auto-next').addEventListener('change', (e) => { settings.autoNext = e.target.checked; saveSettings(); });
+    $('sleep-timer-select').addEventListener('change', (e) => setSleepTimer(e.target.value));
+    $('mp-sleep-timer')?.addEventListener('change', (e) => setSleepTimer(e.target.value));
 
     $('btn-prev-chapter').addEventListener('click', () => navigateChapter(-1));
     $('btn-end-prev').addEventListener('click', () => navigateChapter(-1));
     $('btn-next-chapter').addEventListener('click', () => navigateChapter(1));
     $('btn-end-next').addEventListener('click', () => navigateChapter(1));
-
     $('btn-translate-current').addEventListener('click', async () => {
-      const novel = getNovel(state.currentNovelId);
-      const chap = getChapter(novel, state.currentChapterId);
-      if (!novel || !chap) return;
-      const btn = $('btn-translate-current');
-      btn.disabled = true;
-      btn.textContent = '⏳ Đang dịch...';
+      const n = getNovel(state.currentNovelId);
+      const c = getChapter(n, state.currentChapterId);
+      if (!n || !c) return;
+      $('btn-translate-current').disabled = true;
+      $('btn-translate-current').textContent = '⏳ Đang dịch…';
       try {
-        await translateChapter(novel, chap);
+        await translateChapter(n, c);
         state.showRawInReader = false;
-        renderReaderContent(novel, chap);
+        renderReaderContent(n, c);
         showToast('Biên dịch hoàn tất!');
-        // Immediately warm up next chapter in background if enabled
-        maybePreTranslateNextChapter();
       } catch (err) {
         showToast(`Lỗi dịch: ${err.message}`, 4000);
       } finally {
-        btn.disabled = false;
-        btn.textContent = chap.translated ? '✨ Dịch lại' : '✨ Biên dịch';
+        $('btn-translate-current').disabled = false;
+        $('btn-translate-current').textContent = c.translated ? '✨ Dịch lại' : '✨ Biên dịch';
       }
     });
 
-    // Appearance modal controls
-    document.querySelectorAll('.theme-chip').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        settings.theme = btn.dataset.themePick;
-        saveSettings();
-        applyAppearance();
-      });
+    // Mini-player bindings
+    $('mp-btn-expand').addEventListener('click', () => {
+      const exp = $('mp-expanded');
+      exp.classList.toggle('hidden');
+      $('mp-btn-expand').textContent = exp.classList.contains('hidden') ? '⌃' : '⌄';
+    });
+    $('mp-btn-close').addEventListener('click', () => stopAndDisposePlayer(true));
+    $('mp-btn-stop-build').addEventListener('click', () => {
+      if (state.player.track) {
+        state.player.track.close();
+        $('mp-btn-stop-build').classList.add('hidden');
+        if (!state.autoScroll.active) releaseWakeLock();
+        setPlayerStatus('Đã dừng tạo và giải phóng RAM', false);
+        showToast('Đã dừng tạo giọng & giải phóng bộ nhớ');
+      }
+    });
+    $('mp-btn-playpause').addEventListener('click', () => {
+      const t = state.player.track;
+      if (!t) {
+        if (state.player.novelId && state.player.chapterId) startListening(state.player.novelId, state.player.chapterId);
+        return;
+      }
+      if (t.paused || t.needsTap) { stopLocalPreview(); t.play(); }
+      else t.pause();
+    });
+    $('mp-btn-back15').addEventListener('click', () => {
+      if (state.player.track?.isSystem) state.player.track.step(-1);
+      else state.player.track?.seek((state.player.audio.currentTime || 0) - 15);
+    });
+    $('mp-btn-fwd15').addEventListener('click', () => {
+      if (state.player.track?.isSystem) state.player.track.step(1);
+      else state.player.track?.seek((state.player.audio.currentTime || 0) + 15);
+    });
+    $('mp-btn-prev').addEventListener('click', () => switchPlayerChapter(-1));
+    $('mp-btn-next').addEventListener('click', () => switchPlayerChapter(1));
+    $('mp-btn-download').addEventListener('click', () => {
+      const f = state.player.track?.file;
+      if (!f) { showToast('Chưa có âm thanh sẵn sàng để tải'); return; }
+      const url = URL.createObjectURL(f);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(state.player.chapterTitle || 'chuong').replace(/[^\p{L}\p{N}_-]+/gu, '_')}.wav`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+    $('mp-voice-select').addEventListener('change', (e) => {
+      settings.ttsVoice = e.target.value;
+      if (settings.ttsVoice !== 'diem-dam') Speech.disposeLocalVoice();
+      saveSettings();
+      if (state.player.novelId && state.player.chapterId) {
+        startListening(state.player.novelId, state.player.chapterId);
+      }
+    });
+    $('mp-rate').addEventListener('input', (e) => {
+      settings.ttsRate = Number(e.target.value);
+      $('mp-rate-val').textContent = `${settings.ttsRate.toFixed(1)}×`;
+      saveSettings();
+      if (state.player.audio) state.player.audio.playbackRate = settings.ttsRate;
+    });
+    $('mp-btn-sample').addEventListener('click', async () => {
+      const voice = $('mp-voice-select').value;
+      stopLocalPreview();
+      const generation = previewGeneration;
+      const current = state.player.track;
+      if (current && (current.busy || !current.paused)) {
+        showToast('Hãy đợi tạo xong và tạm dừng chương trước khi nghe thử.', 3500);
+        return;
+      }
+      if (voice === 'system') {
+        if (!('speechSynthesis' in window)) { showToast('Trình duyệt không hỗ trợ giọng máy'); return; }
+        window.speechSynthesis.cancel();
+        const utt = new SpeechSynthesisUtterance('Xin chào, đây là giọng đọc miễn phí của máy.');
+        const voices = window.speechSynthesis.getVoices?.() || [];
+        const vi = voices.find((v) => /vi/i.test(v.lang));
+        if (vi) utt.voice = vi;
+        utt.lang = vi?.lang || 'vi-VN';
+        utt.rate = settings.ttsRate || 1.0;
+        previewUtterance = utt;
+        utt.onend = utt.onerror = () => {
+          if (previewUtterance === utt) previewUtterance = null;
+        };
+        window.speechSynthesis.speak(utt);
+        setPlayerStatus('Đang phát mẫu giọng máy', true);
+        return;
+      }
+      if (voice.startsWith('ai:')) {
+        try {
+          checkAndConsumeGeminiTTSQuota();
+          const data = await Speech.geminiTTS('Xin chào, đây là giọng đọc thử nghiệm.', voice.replace(/^ai:/, ''), settings.apiKey);
+          if (generation !== previewGeneration) return;
+          const url = URL.createObjectURL(Speech.wav([data.body], data.rate));
+          const a = new Audio(url);
+          localPreview = { audio: a, url };
+          a.onended = a.onerror = () => { if (localPreview?.audio === a) stopLocalPreview(); };
+          await a.play();
+        } catch (err) {
+          if (generation === previewGeneration) {
+            stopLocalPreview();
+            showToast(err.message, 3500);
+          }
+        }
+        return;
+      }
+      setPlayerStatus('Đang tạo mẫu nghe thử Điềm Đạm…', false);
+      const lv = Speech.acquireLocalVoice((s) => setPlayerStatus(s, false));
+      try {
+        if (!lv.pending) previewVoice = lv;
+        const res = await lv.read('Xin chào, đây là giọng Điềm Đạm nam ấm.', (s) => setPlayerStatus(s, false));
+        if (generation !== previewGeneration) return;
+        previewVoice = null;
+        const url = URL.createObjectURL(Speech.wav([res.body], res.rate));
+        const a = new Audio(url);
+        localPreview = { audio: a, url };
+        a.onended = a.onerror = () => {
+          if (localPreview?.audio === a) stopLocalPreview();
+        };
+        try { await a.play(); }
+        catch (err) {
+          if (localPreview?.audio === a) stopLocalPreview();
+          throw err;
+        }
+        if (localPreview?.audio === a) setPlayerStatus('Đang phát mẫu nghe thử', true);
+      } catch (err) {
+        if (generation === previewGeneration && err.name !== 'AbortError') showToast(err.message, 3500);
+      } finally {
+        if (generation === previewGeneration) previewVoice = null;
+      }
     });
 
-    const applyAppearancePreservingScroll = () => {
-      const scroller = $('reader-scroll-area');
+    // Appearance modal
+    const applyPreserving = () => {
       const oldMax = scroller.scrollHeight - scroller.clientHeight;
       const pct = oldMax > 0 ? scroller.scrollTop / oldMax : 0;
-      saveSettings();
-      applyAppearance();
+      saveSettings(); applyAppearance();
       requestAnimationFrame(() => {
         const newMax = scroller.scrollHeight - scroller.clientHeight;
-        if (newMax > 0 && pct > 0) {
-          const t = Math.round(pct * newMax);
-          scroller.scrollTop = t;
-          state.autoScroll.exactTop = t;
-        }
+        if (newMax > 0 && pct > 0) { scroller.scrollTop = Math.round(pct * newMax); state.autoScroll.exactTop = scroller.scrollTop; }
       });
     };
+    document.querySelectorAll('.theme-chip').forEach((b) => b.addEventListener('click', () => { settings.theme = b.dataset.themePick; saveSettings(); applyAppearance(); }));
+    $('range-font-size').addEventListener('input', (e) => { settings.fontSize = Number(e.target.value); applyPreserving(); });
+    $('range-line-height').addEventListener('input', (e) => { settings.lineHeight = Number(e.target.value); applyPreserving(); });
+    $('range-para-gap').addEventListener('input', (e) => { settings.paraGap = Number(e.target.value); applyPreserving(); });
+    $('range-brightness').addEventListener('input', (e) => { settings.brightness = Number(e.target.value); saveSettings(); applyAppearance(); });
+    $('select-font-family').addEventListener('change', (e) => { settings.fontFamily = e.target.value; applyPreserving(); });
+    $('select-reader-padding').addEventListener('change', (e) => { settings.readerPadding = e.target.value; applyPreserving(); });
+    $('chk-text-indent').addEventListener('change', (e) => { settings.textIndent = e.target.checked; applyPreserving(); });
 
-    $('range-font-size').addEventListener('input', (e) => {
-      settings.fontSize = Number(e.target.value);
-      applyAppearancePreservingScroll();
-    });
+    document.querySelectorAll('.modal-close').forEach((b) => b.addEventListener('click', () => closeModal(b.dataset.close)));
+    document.querySelectorAll('.modal-backdrop').forEach((b) => b.addEventListener('click', () => b.closest('.modal').classList.add('hidden')));
 
-    $('range-line-height').addEventListener('input', (e) => {
-      settings.lineHeight = Number(e.target.value);
-      applyAppearancePreservingScroll();
-    });
-
-    $('range-para-gap').addEventListener('input', (e) => {
-      settings.paraGap = Number(e.target.value);
-      applyAppearancePreservingScroll();
-    });
-
-    $('range-brightness').addEventListener('input', (e) => {
-      settings.brightness = Number(e.target.value);
-      saveSettings();
-      applyAppearance();
-    });
-
-    $('select-font-family').addEventListener('change', (e) => {
-      settings.fontFamily = e.target.value;
-      applyAppearancePreservingScroll();
-    });
-
-    $('select-reader-padding').addEventListener('change', (e) => {
-      settings.readerPadding = e.target.value;
-      applyAppearancePreservingScroll();
-    });
-
-    $('chk-text-indent').addEventListener('change', (e) => {
-      settings.textIndent = e.target.checked;
-      applyAppearancePreservingScroll();
-    });
-
-    // Modal close buttons & backdrops
-    document.querySelectorAll('.modal-close').forEach((btn) => {
-      btn.addEventListener('click', () => closeModal(btn.dataset.close));
-    });
-    document.querySelectorAll('.modal-backdrop').forEach((bg) => {
-      bg.addEventListener('click', () => bg.closest('.modal').classList.add('hidden'));
-    });
-
-    // Save reading position when leaving app / switching tabs, and auto-pull when returning
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         saveCurrentScrollPosition(true);
@@ -2958,8 +3616,13 @@ Quy tắc:
         releaseWakeLock();
       } else {
         if (location.protocol.startsWith('http')) syncGistPull(true);
-        if (state.autoScroll.active || state.tts.active) requestWakeLock();
+        if (needsScreenAwake()) requestWakeLock();
       }
+    });
+    window.addEventListener('online', () => {
+      try {
+        if (localStorage.getItem(GIST_PENDING_KEY) === '1') syncGistPush(true);
+      } catch {}
     });
     window.addEventListener('pagehide', () => {
       saveCurrentScrollPosition(true);
@@ -2967,128 +3630,63 @@ Quy tắc:
     });
   }
 
-  async function runBatchTranslate(novel, chaptersToTranslate) {
+  async function runBatchTranslate(novel, list) {
     if (state.batchRunning) return;
-    if (!settings.apiKey) {
-      showToast('Vui lòng nhập Gemini API Key trong Cài đặt trước');
-      return;
-    }
-
-    state.batchRunning = true;
-    state.batchCancel = false;
+    if (!settings.apiKey) { showToast('Nhập Gemini API Key trước'); return; }
+    state.batchRunning = true; state.batchCancel = false;
     $('btn-batch-translate').disabled = true;
     $('btn-batch-cancel').classList.remove('hidden');
     $('batch-progress').classList.remove('hidden');
-
     let done = 0;
-    for (const chap of chaptersToTranslate) {
+    for (const c of list) {
       if (state.batchCancel) break;
-      $('batch-progress').textContent = `Đang dịch ${done + 1}/${chaptersToTranslate.length}: ${chap.title}...`;
+      $('batch-progress').textContent = `Đang dịch ${done + 1}/${list.length}: ${c.title}…`;
       try {
-        await translateChapter(novel, chap);
+        await translateChapter(novel, c);
         done++;
         renderChaptersTab(novel);
-        // Small pacing delay between chapters to stay friendly with free-tier rate limits
-        if (!state.batchCancel && done < chaptersToTranslate.length) {
-          await new Promise((r) => setTimeout(r, 1200));
-        }
+        if (!state.batchCancel && done < list.length) await new Promise((r) => setTimeout(r, 1200));
       } catch (err) {
-        showToast(`Dừng dịch vì lỗi: ${err.message}`, 4500);
+        showToast(`Dừng dịch: ${err.message}`, 4000);
         break;
       }
     }
-
     state.batchRunning = false;
     $('btn-batch-translate').disabled = false;
     $('btn-batch-cancel').classList.add('hidden');
     $('batch-progress').classList.add('hidden');
-    showToast(`Đã dịch xong ${done}/${chaptersToTranslate.length} chương`);
+    showToast(`Đã dịch ${done}/${list.length} chương`);
   }
 
-  function formatInlineMarkdown(safeStr) {
-    return safeStr
-      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      .replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
-  }
-
-  function renderFormattedParagraphs(paragraphs) {
-    const out = [];
-    let quoteGroup = [];
-
-    const flushQuotes = () => {
-      if (quoteGroup.length === 0) return;
-      const isShortBox = quoteGroup.length <= 4 && quoteGroup.every((l) => l.length <= 70);
-      const cls = isShortBox ? 'reader-box' : 'reader-quote';
-      const inner = quoteGroup
-        .map((line) => `<div class="quote-line">${formatInlineMarkdown(escapeHtml(line))}</div>`)
-        .join('');
-      out.push(`<blockquote class="${cls}">${inner}</blockquote>`);
-      quoteGroup = [];
-    };
-
-    for (const raw of paragraphs) {
-      const imgMatch = raw.match(/^\[\[IMG:([^\]]+)\]\]$/);
-      if (imgMatch) {
-        flushQuotes();
-        out.push(`<div class="epub-image-wrap"><img data-epub-img="${escapeHtml(imgMatch[1])}" alt="Minh họa" loading="lazy" /></div>`);
-        continue;
-      }
-      if (/^(?:[-*_~=✦•·]\s*){3,}$/.test(raw)) {
-        flushQuotes();
-        out.push('<div class="scene-break">✦ &nbsp; ✦ &nbsp; ✦</div>');
-        continue;
-      }
-
-      const isMarkdownQuote = raw.startsWith('>');
-      const isSystemBox = /^\[.+\]$/.test(raw) || /^【.+】$/.test(raw) || /^「.+」$/.test(raw);
-
-      if (isMarkdownQuote || isSystemBox) {
-        const cleaned = isMarkdownQuote ? raw.replace(/^>\s*/, '') : raw;
-        quoteGroup.push(cleaned);
-      } else {
-        flushQuotes();
-        out.push(`<p>${formatInlineMarkdown(escapeHtml(raw))}</p>`);
-      }
-    }
-    flushQuotes();
-    return out.join('');
-  }
-
-  function escapeHtml(str) {
-    return String(str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  // =========================================================================
-  // 10. INIT
-  // =========================================================================
   async function init() {
     applyAppearance();
     bindEvents();
-
+    purgeDeprecatedVoiceCaches();
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
-
-    // Request persistent browser storage so Coc Coc won't evict IndexedDB under low space
-    if (navigator.storage?.persist) {
-      navigator.storage.persist().catch(() => {});
-    }
-
     try {
       db = await openDB();
-      pruneTTSAudioCache();
-      state.novels = await dbGetAllNovels();
+      await migrateFromV1IfNeeded();
+      await pruneAudioCache();
+      // Purge legacy 16 kHz diem-dam audio chunks (from old 25hours_single model) so new 22050 Hz voice never mixes rates
+      try {
+        for (const rec of await dbGetAll('tts_audio')) {
+          if (rec && String(rec.key || '').includes('diem-dam') && Number(rec.rate) === 16000) {
+            await dbDelete('tts_audio', rec.key);
+          }
+        }
+      } catch {}
+      state.novels = (await dbGetAll('novels')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      state.bookmarks = await dbGetAll('bookmarks');
+      state.trash = await dbGetAll('trash');
       renderLibrary();
-      // Auto-sync silently from cloud + Gist when opened over HTTP(S)
       if (location.protocol.startsWith('http')) {
         syncFromCloud(true).then(() => syncGistPull(true));
       }
     } catch (err) {
-      showToast('Không thể khởi tạo bộ nhớ trình duyệt: ' + err.message, 4000);
+      showToast(`Lỗi bộ nhớ: ${err.message}`, 4000);
     }
   }
 

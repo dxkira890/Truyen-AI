@@ -1,0 +1,2089 @@
+{
+  "version": 2,
+  "updatedAt": 1797099885214,
+  "novels": [
+    {
+      "id": "novel-aaabdf7067",
+      "title": "Thợ Săn Tự Sát Cấp SSS",
+      "genre": "sat-nghia",
+      "cover": "",
+      "category": "reading",
+      "updatedAt": 1796554093986,
+      "chapterCount": 228,
+      "chapters": [
+        {
+          "id": "ch-0178",
+          "title": "Chapter 174: My Son is too Strong (1)",
+          "contentHash": "43e9ce2cc9b282895ab97ab22e943425285357e5abcecc6074a4e9320afb993c",
+          "translatedAt": 1796547000935,
+          "updatedAt": 1796547000935,
+          "hasTranslated": true,
+          "size": 38424
+        },
+        {
+          "id": "ch-0179",
+          "title": "Chapter 175: My Son is too Strong (2)",
+          "contentHash": "ca4274fa4596a1bed1836d39e49a2f43dd62bc58a70b6832d45154e6bf8bfc17",
+          "translatedAt": 1796547079684,
+          "updatedAt": 1796547079684,
+          "hasTranslated": true,
+          "size": 36663
+        },
+        {
+          "id": "ch-0180",
+          "title": "Chương 176. < Con Trai Tôi Quá Mạnh (3) >",
+          "contentHash": "71247cf2349b35466f05fdeca141c6b49a450d43791600f75f1dc087487b86f3",
+          "translatedAt": 1796547150084,
+          "updatedAt": 1796547150084,
+          "hasTranslated": true,
+          "size": 35409
+        },
+        {
+          "id": "ch-0181",
+          "title": "Chương 177: Di sản của Cự Nhân (1)",
+          "contentHash": "08d00fe02736ea30f273cdd5c4cba5a3b8a8202457ada2714d73a2981637133c",
+          "translatedAt": 1796547215189,
+          "updatedAt": 1796547215189,
+          "hasTranslated": true,
+          "size": 36951
+        },
+        {
+          "id": "ch-0182",
+          "title": "Chương 178: Di sản của Khổng Lồ (2)",
+          "contentHash": "33a8ad5a8c137b27f31373b873ee8a5d63652a8d01e92b89a496897be8e99f4f",
+          "translatedAt": 1796547277433,
+          "updatedAt": 1796547277433,
+          "hasTranslated": true,
+          "size": 32513
+        },
+        {
+          "id": "ch-0183",
+          "title": "Chương 179: Di sản của Cự Nhân (3)",
+          "contentHash": "0c3be0d2cda3a705047ebab25b9134a32ad88c2c31af2fe05bb6105dc521f04e",
+          "translatedAt": 1796547364173,
+          "updatedAt": 1796547364173,
+          "hasTranslated": true,
+          "size": 42182
+        },
+        {
+          "id": "ch-0184",
+          "title": "Chapter 180: Our Children have Changed (1)",
+          "contentHash": "5148865bc9b4fca4a9b294b1884c1ee159d63b9740cf5acd127b3a62e455db46",
+          "translatedAt": 1796547429532,
+          "updatedAt": 1796547429532,
+          "hasTranslated": true,
+          "size": 31482
+        },
+        {
+          "id": "ch-0185",
+          "title": "Chương 181: < Lũ trẻ nhà chúng ta đã thay đổi rồi (2) >",
+          "contentHash": "d95cfae4ccdf519803539d179fb77508b7af26c7c555f3806f95c467b81388b9",
+          "translatedAt": 1796547492494,
+          "updatedAt": 1796547492494,
+          "hasTranslated": true,
+          "size": 36209
+        },
+        {
+          "id": "ch-0186",
+          "title": "Chương 182: Con Cái Chúng Ta Đã Thay Đổi (3)",
+          "contentHash": "586ad4654d25d96fd27e0c91659b2c4faf3103c6c134b7e3e5d6d6b59087e34e",
+          "translatedAt": 1796547563063,
+          "updatedAt": 1796547563063,
+          "hasTranslated": true,
+          "size": 39135
+        },
+        {
+          "id": "ch-0187",
+          "title": "Chương 183. < Diễn viên tân binh (1) >",
+          "contentHash": "ea54cdf76e5b5d7f5f7ad1dd0cec04420a16f693b0999e264372458e8aed8419",
+          "translatedAt": 1796547632041,
+          "updatedAt": 1796547632041,
+          "hasTranslated": true,
+          "size": 40033
+        },
+        {
+          "id": "ch-0188",
+          "title": "Chương 184: Diễn viên mới (2)",
+          "contentHash": "f844aba28f70e677ba5f5c598500c2069682eda16cf6d232ee84e01e3e3ce2d6",
+          "translatedAt": 1796547729689,
+          "updatedAt": 1796547729689,
+          "hasTranslated": true,
+          "size": 38861
+        },
+        {
+          "id": "ch-0189",
+          "title": "Chương 185. < Diễn Viên Mới (3) >",
+          "contentHash": "c1361c9645a0cbed73be9815c6f82d245dbf3814f7d33dff5a98be0efa401abf",
+          "translatedAt": 1796547918278,
+          "updatedAt": 1796547918278,
+          "hasTranslated": true,
+          "size": 35066
+        },
+        {
+          "id": "ch-0190",
+          "title": "Chương 186. < Viêm (1) >",
+          "contentHash": "ff76022b067366c2e74a77d589dc617bd2de249b45e7ffd93fe691d41eac9bdc",
+          "translatedAt": 1796547932116,
+          "updatedAt": 1796547932116,
+          "hasTranslated": true,
+          "size": 32929
+        },
+        {
+          "id": "ch-0191",
+          "title": "Chương 187: Ngọn Lửa Bùng Cháy (2)",
+          "contentHash": "d9d190166b1cbf80de7a9bef3202a4440edf33ce5f52b66e1ae0df4d60b3e3e3",
+          "translatedAt": 1796651210943,
+          "updatedAt": 1796651210943,
+          "hasTranslated": true,
+          "size": 31310
+        },
+        {
+          "id": "ch-0192",
+          "title": "Chương 188. < Viêm (3) >",
+          "contentHash": "5735da47a7b83a9c35d294d131ef82bd08550c422ea26df8c9887d7d1f5fa57a",
+          "translatedAt": 1796547968023,
+          "updatedAt": 1796547968023,
+          "hasTranslated": true,
+          "size": 41304
+        },
+        {
+          "id": "ch-0193",
+          "title": "Chương 189. < Prima Donna (1) >",
+          "contentHash": "cbe9c4b6f696e13a457729759b940fe36733998d27baf0d5e9dd3dbded0337bb",
+          "translatedAt": 1796547983815,
+          "updatedAt": 1796547983815,
+          "hasTranslated": true,
+          "size": 36813
+        },
+        {
+          "id": "ch-0194",
+          "title": "Chapter 190: Prima Donna (2)",
+          "contentHash": "e59682b4d6f3de7679b1484d9d38474114729fe9144fc1c2e3922552f0062b44",
+          "translatedAt": 1796547999465,
+          "updatedAt": 1796547999465,
+          "hasTranslated": true,
+          "size": 39969
+        },
+        {
+          "id": "ch-0195",
+          "title": "Chương 191. < Prima Donna (3) >",
+          "contentHash": "ff923c7fd82ea5697563e572b189660a6673d08242b9d341d5668fc6d92fad40",
+          "translatedAt": 1796548015715,
+          "updatedAt": 1796548015715,
+          "hasTranslated": true,
+          "size": 34727
+        },
+        {
+          "id": "ch-0196",
+          "title": "Chương 192. < Prima Donna (4) >",
+          "contentHash": "0337a7c474a0809cd3da02a3b9832d3fd965c9d29cca1e4aca4df44f585d3529",
+          "translatedAt": 1796548030401,
+          "updatedAt": 1796548030401,
+          "hasTranslated": true,
+          "size": 33875
+        },
+        {
+          "id": "ch-0197",
+          "title": "Chương 193. < Ta không có ý đó (1) >",
+          "contentHash": "3d5960d3373fbe704d17021bd701f7f8a7acb8eb41b93ec29bb0fb53587b0300",
+          "translatedAt": 1796548045579,
+          "updatedAt": 1796548045579,
+          "hasTranslated": true,
+          "size": 33467
+        },
+        {
+          "id": "ch-0198",
+          "title": "Chương 194. < Ta không có ý định làm thế (2) >",
+          "contentHash": "27cf0465ab09f53cf8b29a9d34cbafc1a3f78f98c0c83923c319506f191c7935",
+          "translatedAt": 1796548061028,
+          "updatedAt": 1796548061028,
+          "hasTranslated": true,
+          "size": 33667
+        },
+        {
+          "id": "ch-0199",
+          "title": "Chương 195. < Ta không có ý đó (3) >",
+          "contentHash": "0f5b04eb936d1f593e0210d27cc2a18560525aabfa6ac5635e4cd5c73a03a2f3",
+          "translatedAt": 1796548075163,
+          "updatedAt": 1796548075163,
+          "hasTranslated": true,
+          "size": 32306
+        },
+        {
+          "id": "ch-0200",
+          "title": "Chương 196. < Phòng và Bàn (1) >",
+          "contentHash": "865e1676a08cb23b30fcf34dc27542af54402b236c2635d438c02c9cb3d10be3",
+          "translatedAt": 1796548089335,
+          "updatedAt": 1796548089335,
+          "hasTranslated": true,
+          "size": 33462
+        },
+        {
+          "id": "ch-0201",
+          "title": "Chương 197. < Phòng Trọ và Ăn Uống (2) >",
+          "contentHash": "098355e4d88b5eaf281d5092413566ebb27dd8db0f0341e7b7d0c6255b461f1b",
+          "translatedAt": 1796548107267,
+          "updatedAt": 1796548107267,
+          "hasTranslated": true,
+          "size": 40877
+        },
+        {
+          "id": "ch-0202",
+          "title": "Chương 198. < Xâm thực (3) >",
+          "contentHash": "6f3dfbfef5e7351dede6984f22fbce46a1f868557cd82fe07300f61485171aec",
+          "translatedAt": 1796548121314,
+          "updatedAt": 1796548121314,
+          "hasTranslated": true,
+          "size": 33407
+        },
+        {
+          "id": "ch-0203",
+          "title": "Chương 199. Phản chiếu trong gương (1)",
+          "contentHash": "58ffb54747ccf2903f1e9d3ccdd6b45c8126fd181c3f9ac3fe6b1ec040b510b0",
+          "translatedAt": 1796548135506,
+          "updatedAt": 1796548135506,
+          "hasTranslated": true,
+          "size": 32587
+        },
+        {
+          "id": "ch-0204",
+          "title": "Chương 200. <Phản chiếu trong gương (2)>",
+          "contentHash": "be6a0c28e316978675e4341dfb977db2007c053698168577b5b7359f2328cc2d",
+          "translatedAt": 1796548149920,
+          "updatedAt": 1796548149920,
+          "hasTranslated": true,
+          "size": 31988
+        },
+        {
+          "id": "ch-0205",
+          "title": "Chương 201. <Phản chiếu trong gương (3)>",
+          "contentHash": "cb31842852d7cf579a65fb7d47a1345f4d9a715e51c413e75b6bea16b28e2f1b",
+          "translatedAt": 1796548164916,
+          "updatedAt": 1796548164916,
+          "hasTranslated": true,
+          "size": 35579
+        },
+        {
+          "id": "ch-0206",
+          "title": "Chương 202. <Hắc Long (1)>",
+          "contentHash": "4107a056c8378783973f1bb56739d97a3a4291f1eb267f471d0bbdd0e9404022",
+          "translatedAt": 1796548179497,
+          "updatedAt": 1796548179497,
+          "hasTranslated": true,
+          "size": 32749
+        },
+        {
+          "id": "ch-0207",
+          "title": "Chương 203. <Hắc Long (2)>",
+          "contentHash": "344f059785a16ff77db72699f59b4913a58b11ee6ef162a08cfd683c785f174e",
+          "translatedAt": 1796548192849,
+          "updatedAt": 1796548192849,
+          "hasTranslated": true,
+          "size": 30173
+        },
+        {
+          "id": "ch-0208",
+          "title": "Chapter 204: Black Dragon(3)",
+          "contentHash": "0924403742058f1c54fab68698bcf4a54d6f5424881397a0d8ffafbbe85f9a75",
+          "translatedAt": 1796548209100,
+          "updatedAt": 1796548209100,
+          "hasTranslated": true,
+          "size": 36839
+        },
+        {
+          "id": "ch-0209",
+          "title": "Chương 205. <Trứng Phục Sinh (1)>",
+          "contentHash": "77d33bbb230b50249755029fa2dd34b4a21c829b4b17152ad4a878e02e1a8633",
+          "translatedAt": 1796548224535,
+          "updatedAt": 1796548224535,
+          "hasTranslated": true,
+          "size": 33777
+        },
+        {
+          "id": "ch-0210",
+          "title": "Chương 206. Trứng Phục Sinh (2)",
+          "contentHash": "fb4e0796f31d9a5d61171f89811d29ea9bdca84d9b0b933c60d48cab9041dbda",
+          "translatedAt": 1796548237854,
+          "updatedAt": 1796548237854,
+          "hasTranslated": true,
+          "size": 31644
+        },
+        {
+          "id": "ch-0211",
+          "title": "Chương 207. <Trứng Phục Sinh (3)>",
+          "contentHash": "e3e32d15ae865bfad49653c08aca9b39a1971c53e8dc4d90184de8825f4cf552",
+          "translatedAt": 1796548257957,
+          "updatedAt": 1796548257957,
+          "hasTranslated": true,
+          "size": 35908
+        },
+        {
+          "id": "ch-0212",
+          "title": "Chapter 208: Cheat(1)",
+          "contentHash": "39a59679ad4c3879ecbc619d46f7e6660b5fc9120282fb42a78c1ab4f5b065ba",
+          "translatedAt": 1796548272867,
+          "updatedAt": 1796548272867,
+          "hasTranslated": true,
+          "size": 34389
+        },
+        {
+          "id": "ch-0213",
+          "title": "Chapter 209: Cheat(2)",
+          "contentHash": "ec49e422bc035f5af187f5e840996734aeaeb1e7e02ba2070ef9ec376fc71c06",
+          "translatedAt": 1796548288218,
+          "updatedAt": 1796548288218,
+          "hasTranslated": true,
+          "size": 36622
+        },
+        {
+          "id": "ch-0214",
+          "title": "Chapter 210: Cheat(3)",
+          "contentHash": "1fd99b37624d52d20788bcc8340a8694d70d718bf5cefb56c9c474f4b64da351",
+          "translatedAt": 1796548303836,
+          "updatedAt": 1796548303836,
+          "hasTranslated": true,
+          "size": 34934
+        },
+        {
+          "id": "ch-0215",
+          "title": "Chương 211. <Sự Chiếm Hữu Của Thần (1)>",
+          "contentHash": "c2c108bb6548f191209bbcadc3a88d6f5bfea85e0640141882b324111fe7e139",
+          "translatedAt": 1796548320400,
+          "updatedAt": 1796548320400,
+          "hasTranslated": true,
+          "size": 39920
+        },
+        {
+          "id": "ch-0216",
+          "title": "Chapter 212: God’s Possession (2)",
+          "contentHash": "d446d9372029c0d6316a00d250e0c0886756df6999ee7c1c4460ded27589ca36",
+          "translatedAt": 1796548335533,
+          "updatedAt": 1796548335533,
+          "hasTranslated": true,
+          "size": 36745
+        },
+        {
+          "id": "ch-0217",
+          "title": "Chương 213. <Sự Thần Nhập (3)>",
+          "contentHash": "a159a9a1f961d6d7b638c76202942d6d6918981b83a6a367ef17edac4512f67b",
+          "translatedAt": 1796548354755,
+          "updatedAt": 1796548354755,
+          "hasTranslated": true,
+          "size": 45869
+        },
+        {
+          "id": "ch-0218",
+          "title": "Chương 214. <Chúa Tể Của Ai Đó (1)>",
+          "contentHash": "ce62be547f7d240785859ba4d29b113eea2e905ab4a712d1dfc438d312d86f83",
+          "translatedAt": 1796548370856,
+          "updatedAt": 1796548370856,
+          "hasTranslated": true,
+          "size": 34616
+        },
+        {
+          "id": "ch-0219",
+          "title": "Chương 215. <Lãnh chúa của ai đó (2)>",
+          "contentHash": "27c33d163938e8fd78297fddddc7e8ebce057da0874baa17efd9eec0b11d2d8d",
+          "translatedAt": 1796548391528,
+          "updatedAt": 1796548391528,
+          "hasTranslated": true,
+          "size": 51086
+        },
+        {
+          "id": "ch-0220",
+          "title": "Chương 216. <Lãnh Chúa Của Ai Đó (3) >",
+          "contentHash": "6b793f8741b6ce4479991014d4b0abab6619ec95d69db54117a94324ea3f038b",
+          "translatedAt": 1796548409344,
+          "updatedAt": 1796548409344,
+          "hasTranslated": true,
+          "size": 41421
+        },
+        {
+          "id": "ch-0221",
+          "title": "Chương 217: < Quy Tắc Vàng (1) >",
+          "contentHash": "947dd890a2ab5d4c29e1de061d70ca2af242ff74ac02d0bba16b3dcc57d49ff0",
+          "translatedAt": 1796548423960,
+          "updatedAt": 1796548423960,
+          "hasTranslated": true,
+          "size": 31874
+        },
+        {
+          "id": "ch-0222",
+          "title": "Chương 218. < Quy Tắc Vàng (2) >",
+          "contentHash": "337d21a86aecfb8128a2bc5bacf6f17e4016ebd2caf27bb32d6ef180c968929b",
+          "translatedAt": 1796548440858,
+          "updatedAt": 1796548440858,
+          "hasTranslated": true,
+          "size": 42717
+        },
+        {
+          "id": "ch-0223",
+          "title": "Chương 219. < Quy Tắc Vàng (3) >",
+          "contentHash": "6dce4a15819963812c850763db8fe355df28626a2cf831484b56ac8b8de4f1c8",
+          "translatedAt": 1796548458445,
+          "updatedAt": 1796548458445,
+          "hasTranslated": true,
+          "size": 42665
+        },
+        {
+          "id": "ch-0224",
+          "title": "Chương 220. < Quy Tắc Vàng (4) >",
+          "contentHash": "ca0ac7cc442927810959401956580d680b148d3da61afb28205e1f9853e050d6",
+          "translatedAt": 1796548476241,
+          "updatedAt": 1796548476241,
+          "hasTranslated": true,
+          "size": 42254
+        },
+        {
+          "id": "ch-0225",
+          "title": "Chương 221. < Vị thần đứng giữa quảng trường (1) >",
+          "contentHash": "acc7a51116c78b95c95772986ed44d125d8d297b13735322d6afd2a40abb31ff",
+          "translatedAt": 1796548494968,
+          "updatedAt": 1796548494968,
+          "hasTranslated": true,
+          "size": 46159
+        },
+        {
+          "id": "ch-0226",
+          "title": "Chương 222: < Vị Thần Đứng Giữa Quảng Trường (2) >",
+          "contentHash": "d9ba87f22a43a56c2f708972046abdb23e2c77b2ed7bae229f66305412c1a62a",
+          "translatedAt": 1796548512713,
+          "updatedAt": 1796548512713,
+          "hasTranslated": true,
+          "size": 43216
+        },
+        {
+          "id": "ch-0227",
+          "title": "Chương 223. < Nếu (1) >",
+          "contentHash": "3e2eb60183710c8af9839b2f58425049af79b0efd5900d8813db2e470bc6e7bd",
+          "translatedAt": 1796548528166,
+          "updatedAt": 1796548528166,
+          "hasTranslated": true,
+          "size": 33036
+        },
+        {
+          "id": "ch-0228",
+          "title": "Chương 224: < If (2) >",
+          "contentHash": "c9f508045399257c6d7d556fb4293fc5980da8c06eb16ed8d1e1a138bcb25f63",
+          "translatedAt": 1796548542117,
+          "updatedAt": 1796548542117,
+          "hasTranslated": true,
+          "size": 28744
+        },
+        {
+          "id": "ch-0229",
+          "title": "Chương 225. < Nếu (3) >",
+          "contentHash": "2ab26c926e580d69664ca0e82212e7171be11f2792031cb2883913a259fa5562",
+          "translatedAt": 1796548558769,
+          "updatedAt": 1796548558769,
+          "hasTranslated": true,
+          "size": 38030
+        },
+        {
+          "id": "ch-0230",
+          "title": "Chương 226. < Nếu (4) >",
+          "contentHash": "3b31548c5ed243fbec26f467eeab02c401b3a9ec56944f96f58caad9e5a4bef5",
+          "translatedAt": 1796548574477,
+          "updatedAt": 1796548574477,
+          "hasTranslated": true,
+          "size": 38143
+        },
+        {
+          "id": "ch-0231",
+          "title": "Chapter 227: If (5)",
+          "contentHash": "8fec12b5a18c376c141e86b62be473ddfd3a77456ed4b96cffed8e5ee2e2c7a1",
+          "translatedAt": 1796548592807,
+          "updatedAt": 1796548592807,
+          "hasTranslated": true,
+          "size": 38696
+        },
+        {
+          "id": "ch-0232",
+          "title": "Chương 228: < Hận Thù (1) >",
+          "contentHash": "98493fbc1c923efca4a75e2e3d1164130c87b61140672547d2f9eaacceda0f19",
+          "translatedAt": 1796548614685,
+          "updatedAt": 1796548614685,
+          "hasTranslated": true,
+          "size": 57391
+        },
+        {
+          "id": "ch-0233",
+          "title": "Chương 229. < Thù hận (2) >",
+          "contentHash": "0b278c41df15edaa37754d33f32df8023b9df175cd5c20e6168cfa1856ed525c",
+          "translatedAt": 1796548633605,
+          "updatedAt": 1796548633605,
+          "hasTranslated": true,
+          "size": 47049
+        },
+        {
+          "id": "ch-0234",
+          "title": "Chương 230. < Hận thù (3) >",
+          "contentHash": "01ae22b6fa56fd028ccd32138c3f95e56eca2ad6a97f50d3d939971089635493",
+          "translatedAt": 1796548656375,
+          "updatedAt": 1796548656375,
+          "hasTranslated": true,
+          "size": 50085
+        },
+        {
+          "id": "ch-0235",
+          "title": "Chương 231. < Quân Đoàn Của Tôi (1) >",
+          "contentHash": "232b0095b0d2a3cb3b9d0b5dfd7c1017641094a4b5ea76382edfc6f346669941",
+          "translatedAt": 1796548672646,
+          "updatedAt": 1796548672646,
+          "hasTranslated": true,
+          "size": 39881
+        },
+        {
+          "id": "ch-0236",
+          "title": "Chương 232. < Quân đội của tôi (2) >",
+          "contentHash": "d062a5a2656e08cae4b08eeebe4f0f4929b8b02ee75482e4049f1d6769014b09",
+          "translatedAt": 1796548686411,
+          "updatedAt": 1796548686411,
+          "hasTranslated": true,
+          "size": 29622
+        },
+        {
+          "id": "ch-0237",
+          "title": "Chương 233. < Quân đoàn của ta (3) >",
+          "contentHash": "1e7d31a0f5f5e9b813f1b488000f70b0350fcb6d104bcbfa7ce089376cd22c37",
+          "translatedAt": 1796548704656,
+          "updatedAt": 1796548704656,
+          "hasTranslated": true,
+          "size": 39521
+        },
+        {
+          "id": "ch-0238",
+          "title": "Chương 234. <Tử Vương (1)>",
+          "contentHash": "0b621366e71d617561d4774bd58f72b1729329f7d3b0c3e43ea7baea2be437f7",
+          "translatedAt": 1796548718729,
+          "updatedAt": 1796548718729,
+          "hasTranslated": true,
+          "size": 35043
+        },
+        {
+          "id": "ch-0239",
+          "title": "Chương 235. <Tử Vương (2)>",
+          "contentHash": "5a81c4c656de0c47f5cb5bac312cc6e1c9ca4d9644706d9af481dc28ff43d8b0",
+          "translatedAt": 1796548735775,
+          "updatedAt": 1796548735775,
+          "hasTranslated": true,
+          "size": 33631
+        },
+        {
+          "id": "ch-0240",
+          "title": "Chương 236: Tử Vương (3) (Bổ sung)",
+          "contentHash": "f930d1fd365d193e4540d933fa1b12be02d722ee574c6c90e5678228d49b3536",
+          "translatedAt": 1796548752871,
+          "updatedAt": 1796548752871,
+          "hasTranslated": true,
+          "size": 40153
+        },
+        {
+          "id": "ch-0241",
+          "title": "Chương 237. Gia đình của Tử Vương (1) (Bản sửa lỗi)",
+          "contentHash": "31164de255923fe5f2f2dc53de75d62107ae7cf0d7a188b67510bec9513f045a",
+          "translatedAt": 1796548766485,
+          "updatedAt": 1796548766485,
+          "hasTranslated": true,
+          "size": 30557
+        },
+        {
+          "id": "ch-0242",
+          "title": "Chương 238. <Gia tộc của Tử Vương (2)>",
+          "contentHash": "67dacba55d81a9935f690ad32bb7df380e81a44ce8f778babbfe64799e876ccc",
+          "translatedAt": 1796548784044,
+          "updatedAt": 1796548784044,
+          "hasTranslated": true,
+          "size": 41396
+        },
+        {
+          "id": "ch-0243",
+          "title": "Chương 239. <Gia tộc Tử Vương (3)>",
+          "contentHash": "b25d4f5e9da9d2d6a86426cf8e6de1780c3bf9f6eea07b5dcad018509aeb14b4",
+          "translatedAt": 1796548802827,
+          "updatedAt": 1796548802827,
+          "hasTranslated": true,
+          "size": 43293
+        },
+        {
+          "id": "ch-0244",
+          "title": "Chương 240. <Chúng ta ngồi trong phòng khách của một thành phố cũ (1)>",
+          "contentHash": "0ab0eee94c13bad93b41a19c860bb40478738f79788c695edb8fe9029e1b887b",
+          "translatedAt": 1796548816598,
+          "updatedAt": 1796548816598,
+          "hasTranslated": true,
+          "size": 32923
+        },
+        {
+          "id": "ch-0245",
+          "title": "Chương 241. <Chúng ta ngồi trong phòng khách của một thành phố cổ (2)>",
+          "contentHash": "2fe3b56c737f9a808d0e1031d69450d86e630a981e06fd98cd16f6905b8cd681",
+          "translatedAt": 1796548833514,
+          "updatedAt": 1796548833514,
+          "hasTranslated": true,
+          "size": 39636
+        },
+        {
+          "id": "ch-0246",
+          "title": "Chương 242. <Chúng ta đã ngồi trong phòng khách của một thành phố cổ (3)>",
+          "contentHash": "eb678a9fe5e12bc3834345cc69cd04a1ca38a37bfe2e705a334c247af1a1e2d2",
+          "translatedAt": 1796548849716,
+          "updatedAt": 1796548849716,
+          "hasTranslated": true,
+          "size": 37566
+        },
+        {
+          "id": "ch-0247",
+          "title": "Chương 243: <Thời Đại Anh Hùng (1)>",
+          "contentHash": "c32ba4f036fce239b840e402001deb2bcf822e253ad1463783e027e202a0abbd",
+          "translatedAt": 1796548867604,
+          "updatedAt": 1796548867604,
+          "hasTranslated": true,
+          "size": 39806
+        },
+        {
+          "id": "ch-0248",
+          "title": "Chương 244. <Kỷ Nguyên Anh Hùng (2)>",
+          "contentHash": "387b56d4f7ec9f07e08eba72af72950f883ac4446651f062c2526916b6de980a",
+          "translatedAt": 1796548882799,
+          "updatedAt": 1796548882799,
+          "hasTranslated": true,
+          "size": 34306
+        },
+        {
+          "id": "ch-0249",
+          "title": "Chương 245. <Kỷ nguyên Anh hùng (3)>",
+          "contentHash": "46fd84329935eff50c55661458ab446a22bafe774548c125b3295ed5d864cb10",
+          "translatedAt": 1796548902497,
+          "updatedAt": 1796548902497,
+          "hasTranslated": true,
+          "size": 47846
+        },
+        {
+          "id": "ch-0250",
+          "title": "Chương 246. Chủ nhân Tung Môn (1)",
+          "contentHash": "964420362bdb2606621b1e6a8735331ea9e285030d772957cacaec5a4248664c",
+          "translatedAt": 1796548916049,
+          "updatedAt": 1796548916049,
+          "hasTranslated": true,
+          "size": 29885
+        },
+        {
+          "id": "ch-0251",
+          "title": "Chương 247. Chủ nhân Xuân Môn (2)",
+          "contentHash": "9caf0ca984fe819d25140dba999ff47acc75cdc7edef7c4c30ab16eefc73f1b2",
+          "translatedAt": 1796548930452,
+          "updatedAt": 1796548930452,
+          "hasTranslated": true,
+          "size": 30842
+        },
+        {
+          "id": "ch-0252",
+          "title": "Chương 248. <Chủ nhân Môn phái Trưởng Môn (3)>",
+          "contentHash": "4e6c76dcb7c14035d7c36609bfa336d94990588583f77d2c578c72c7a2395ad9",
+          "translatedAt": 1796548953062,
+          "updatedAt": 1796548953062,
+          "hasTranslated": true,
+          "size": 52923
+        },
+        {
+          "id": "ch-0253",
+          "title": "Chương 249: Xoay Chuyển Tình Thế (1)",
+          "contentHash": "de17baf741aa3f46fe102e8c2b694458f86c33e6ebd8cfc9b8e88fbb2a49ff02",
+          "translatedAt": 1796548972283,
+          "updatedAt": 1796548972283,
+          "hasTranslated": true,
+          "size": 42930
+        },
+        {
+          "id": "ch-0254",
+          "title": "Chương 250. <Xoay Chuyển Cục Diện (2)>",
+          "contentHash": "bd229efe1e06712925e1e6d11d96b26f51872670d660010ff6ab5f82ce42ed00",
+          "translatedAt": 1796548986722,
+          "updatedAt": 1796548986722,
+          "hasTranslated": true,
+          "size": 30106
+        },
+        {
+          "id": "ch-0255",
+          "title": "Chương 251. <Đảo Ngược Tình Thế (3)>",
+          "contentHash": "118f66f029c7162d8b92d257c31c4385bd3baa74cd6b94ece27edbebb2882327",
+          "translatedAt": 1796549001134,
+          "updatedAt": 1796549001134,
+          "hasTranslated": true,
+          "size": 32632
+        },
+        {
+          "id": "ch-0256",
+          "title": "Chương 252. <Độc lập (1)>",
+          "contentHash": "6dd2a5bd3ad196c2e3881e28f546a1ef03c08c80885672b4144ea25bec58eda3",
+          "translatedAt": 1796549020840,
+          "updatedAt": 1796549020840,
+          "hasTranslated": true,
+          "size": 46010
+        },
+        {
+          "id": "ch-0257",
+          "title": "Chương 253. Độc Lập (2)",
+          "contentHash": "a654cf3a9959f0ae6ed2e5d0b35346804af15d45455c8e28b46b6516490fcde7",
+          "translatedAt": 1796549036746,
+          "updatedAt": 1796549036746,
+          "hasTranslated": true,
+          "size": 36246
+        },
+        {
+          "id": "ch-0258",
+          "title": "Chương 254. Độc Lập (3)",
+          "contentHash": "3b53e3239f227286097f3bd6e94615159bf1767de711cee95be9084b731c1830",
+          "translatedAt": 1796549054145,
+          "updatedAt": 1796549054145,
+          "hasTranslated": true,
+          "size": 41276
+        },
+        {
+          "id": "ch-0259",
+          "title": "Chương 255. <Kẻ chưa từng chinh phục tầng (1)>",
+          "contentHash": "e6630c70492b3d5c6abd093e10e96d17cf74ac5b262428ed11d8a7c7a89c858a",
+          "translatedAt": 1796549068069,
+          "updatedAt": 1796549068069,
+          "hasTranslated": true,
+          "size": 33052
+        },
+        {
+          "id": "ch-0260",
+          "title": "Chương 256. <Kẻ không chinh phục được tầng (2)>",
+          "contentHash": "7e7e091b71c10a9d99dbf5e5527216113cee962d8609fd57fe9a09321f749c8b",
+          "translatedAt": 1796549082899,
+          "updatedAt": 1796549082899,
+          "hasTranslated": true,
+          "size": 34697
+        },
+        {
+          "id": "ch-0261",
+          "title": "Chương 257. <Kẻ chưa từng chinh phục tầng đó (3)>",
+          "contentHash": "34a4adb43b82e83c67fc8c796a2fbe925f3d5dd85329d87ef1786de2bed93551",
+          "translatedAt": 1796549100631,
+          "updatedAt": 1796549100631,
+          "hasTranslated": true,
+          "size": 42189
+        },
+        {
+          "id": "ch-0262",
+          "title": "Chương 258. <Phong Tỏa Long (龍封) (1)>",
+          "contentHash": "1c7ed73459bf4b2fc98b58fe0fc1eb5fa33bf5ec67454add82f8d5911b65e924",
+          "translatedAt": 1796549117813,
+          "updatedAt": 1796549117813,
+          "hasTranslated": true,
+          "size": 39956
+        },
+        {
+          "id": "ch-0263",
+          "title": "Chapter 259: Seal the Dragon(龍封) (2)",
+          "contentHash": "fc506e097ac493b48758f18f3a5168dc51ebad27d39deec15b7fd940c57effe7",
+          "translatedAt": 1796549132841,
+          "updatedAt": 1796549132841,
+          "hasTranslated": true,
+          "size": 34010
+        },
+        {
+          "id": "ch-0264",
+          "title": "Chapter 260: Seal the Dragon(龍封) (3)",
+          "contentHash": "8fd0411cd538dccabbddbcbc9b833878e3fab77af1e88f5f9344b7d51bbc707e",
+          "translatedAt": 1796549155559,
+          "updatedAt": 1796549155559,
+          "hasTranslated": true,
+          "size": 54877
+        },
+        {
+          "id": "ch-0265",
+          "title": "Chương 261. < Phá Vỡ Hình Tượng (Phả Địch Khắc) (1) >",
+          "contentHash": "f58f5646441dc45c644287b3766045de6e9363716fef16455b049e1fb1749638",
+          "translatedAt": 1796549172048,
+          "updatedAt": 1796549172048,
+          "hasTranslated": true,
+          "size": 38477
+        },
+        {
+          "id": "ch-0266",
+          "title": "Chương 262. < Phá Vỡ Hình Tượng (Phả Hủy Thần Tượng) (2) >",
+          "contentHash": "b1943fc873a55033a98fcb67983cdd3f0286a5175ba81cbdae5f88f30faf648a",
+          "translatedAt": 1796549190120,
+          "updatedAt": 1796549190120,
+          "hasTranslated": true,
+          "size": 40931
+        },
+        {
+          "id": "ch-0267",
+          "title": "Chương 263. Phá Tượng (Iconoclasm) (3)",
+          "contentHash": "72d0daaf948d81c60e74fcdaf4daf33517b8eda89dcc1d4e0581d10d01d147fd",
+          "translatedAt": 1796549208047,
+          "updatedAt": 1796549208047,
+          "hasTranslated": true,
+          "size": 41676
+        },
+        {
+          "id": "ch-0268",
+          "title": "Chương 264. < Cuộc họp gia đình (1) >",
+          "contentHash": "d8e2ad0c2145f882009a6d60646d3956b05642ef70f5224315b8da76def74b0d",
+          "translatedAt": 1796549227205,
+          "updatedAt": 1796549227205,
+          "hasTranslated": true,
+          "size": 47224
+        },
+        {
+          "id": "ch-0269",
+          "title": "Chương 265. < Thảo luận gia đình (2) >",
+          "contentHash": "fe72ebe2137b39ad3e11c4dabaf324121e20450dc91e9cb0732366bd5ee1b3e8",
+          "translatedAt": 1796549247123,
+          "updatedAt": 1796549247123,
+          "hasTranslated": true,
+          "size": 47828
+        },
+        {
+          "id": "ch-0270",
+          "title": "Chương 266. < Thảo luận gia đình (3) >",
+          "contentHash": "2c3228fa27090564dc6683b022b00032c5c501f37aea42db81d908fd76d261d4",
+          "translatedAt": 1796549265186,
+          "updatedAt": 1796549265186,
+          "hasTranslated": true,
+          "size": 42407
+        },
+        {
+          "id": "ch-0271",
+          "title": "Chapter 267: Family Discussion (4)",
+          "contentHash": "b504077aba0ae08af2d18f7df2fd83df4f7bedcaf85c450a8d79efee4d30cfb4",
+          "translatedAt": 1796549287980,
+          "updatedAt": 1796549287980,
+          "hasTranslated": true,
+          "size": 50711
+        },
+        {
+          "id": "ch-0272",
+          "title": "Chương 268. < Tôn Giáo Sư Tử Trắng (1) >",
+          "contentHash": "51ccbf896b18b9c582916c929753c0104bcc9424822bffe7b9f7f8bf931e2cac",
+          "translatedAt": 1796549307718,
+          "updatedAt": 1796549307718,
+          "hasTranslated": true,
+          "size": 44585
+        },
+        {
+          "id": "ch-0273",
+          "title": "Chương 269: Tôn giáo Sư tử Trắng (2)",
+          "contentHash": "46a56eafae9f61c4e554f2c84a0952773f4ce876c9337cd911d8013254d30197",
+          "translatedAt": 1796549323160,
+          "updatedAt": 1796549323160,
+          "hasTranslated": true,
+          "size": 33043
+        },
+        {
+          "id": "ch-0274",
+          "title": "Chapter 270: White Lion Religion (3)",
+          "contentHash": "bdda87c470dd3bd9054e45f0ae073b1ce52a4cc6fe111ab37c3731c13f8caba0",
+          "translatedAt": 1796549338327,
+          "updatedAt": 1796549338327,
+          "hasTranslated": true,
+          "size": 33781
+        },
+        {
+          "id": "ch-0275",
+          "title": "Chapter 271: Hidden Message (1)",
+          "contentHash": "8e374293b7e8f172dbde0bc3f594556f8abfb9a4fb2b3a12338531fb7063c654",
+          "translatedAt": 1796549357963,
+          "updatedAt": 1796549357963,
+          "hasTranslated": true,
+          "size": 43957
+        },
+        {
+          "id": "ch-0276",
+          "title": "Chapter 272: Hidden Message (2)",
+          "contentHash": "0d97cdfb83231e597249c4b15e427b75de89536d9a477b0963fb46e29cfc2d86",
+          "translatedAt": 1796549372810,
+          "updatedAt": 1796549372810,
+          "hasTranslated": true,
+          "size": 32755
+        },
+        {
+          "id": "ch-0277",
+          "title": "Chapter 273: Hidden Message (3)",
+          "contentHash": "b64b870372156399efbd075c89a8506bcac58d5845f094d2d071a73aac6ec15d",
+          "translatedAt": 1796549389275,
+          "updatedAt": 1796549389275,
+          "hasTranslated": true,
+          "size": 39145
+        },
+        {
+          "id": "ch-0278",
+          "title": "Chapter 274: Swordsman (1)",
+          "contentHash": "7bd413e37a6b11c450e7f048c54812114f668b6a4a4dcad21407d2cdfe1d4c39",
+          "translatedAt": 1796549406863,
+          "updatedAt": 1796549406863,
+          "hasTranslated": true,
+          "size": 37538
+        },
+        {
+          "id": "ch-0279",
+          "title": "Chapter 275: Swordsman (2)",
+          "contentHash": "4f1aec97a6bb44a7ba1a7c2dd68daecf0198b611bb97abf993708442c7644ecf",
+          "translatedAt": 1796549421120,
+          "updatedAt": 1796549421120,
+          "hasTranslated": true,
+          "size": 31196
+        },
+        {
+          "id": "ch-0280",
+          "title": "Chapter 276: Orthodox Faction (1)",
+          "contentHash": "6a59a8c1cca2263cac85794db54a35f1a90e813e0eab128a88985ec47d490d89",
+          "translatedAt": 1796549433254,
+          "updatedAt": 1796549433254,
+          "hasTranslated": true,
+          "size": 25732
+        },
+        {
+          "id": "ch-0281",
+          "title": "Chapter 277: Orthodox Faction (2)",
+          "contentHash": "93c008d816b9ddb761c1c9edb2b307af1d90e0c68b08017023b68a9325976927",
+          "translatedAt": 1796549451057,
+          "updatedAt": 1796549451057,
+          "hasTranslated": true,
+          "size": 37120
+        },
+        {
+          "id": "ch-0282",
+          "title": "Chapter 278: Orthodox Faction (3)",
+          "contentHash": "15f84d8e9825fca90fd427c395f5e8b266f5d887157797c359ccb75585318b11",
+          "translatedAt": 1796549468336,
+          "updatedAt": 1796549468336,
+          "hasTranslated": true,
+          "size": 36337
+        },
+        {
+          "id": "ch-0283",
+          "title": "Chapter 279: Orthodox Faction (4)",
+          "contentHash": "233e0b854413e000735cc838c3d72796730a9e01f3ccbff25ee840b9e65038f7",
+          "translatedAt": 1796549490614,
+          "updatedAt": 1796549490614,
+          "hasTranslated": true,
+          "size": 44184
+        },
+        {
+          "id": "ch-0284",
+          "title": "Chapter 280: The Last Vote (1)",
+          "contentHash": "70750b11d0f72d1437c2cea5680f6e5b493248e7cd17331c006f4b256a1da376",
+          "translatedAt": 1796549508156,
+          "updatedAt": 1796549508156,
+          "hasTranslated": true,
+          "size": 38333
+        },
+        {
+          "id": "ch-0285",
+          "title": "Chapter 281: The Last Vote (2)",
+          "contentHash": "8358a09d654a613110fd1c3d5e92dd4c198dee46d0e9fafed6a5e3517173d9c2",
+          "translatedAt": 1796549523950,
+          "updatedAt": 1796549523950,
+          "hasTranslated": true,
+          "size": 34693
+        },
+        {
+          "id": "ch-0286",
+          "title": "Chapter 282: The Last Vote (3)",
+          "contentHash": "0765d20210e490817cf03a6b9bcf31e0e1f7143a8a3617e514c92bd5ee93a5e1",
+          "translatedAt": 1796549538690,
+          "updatedAt": 1796549538690,
+          "hasTranslated": true,
+          "size": 33015
+        },
+        {
+          "id": "ch-0287",
+          "title": "Chapter 283: The Last Vote (4)",
+          "contentHash": "8826161ab50e5b35cf936a5eeeb6f27bb0f1d27be0d88724cd65764ee9cd31dd",
+          "translatedAt": 1796549558606,
+          "updatedAt": 1796549558606,
+          "hasTranslated": true,
+          "size": 46359
+        },
+        {
+          "id": "ch-0288",
+          "title": "Chapter 284: The Last Vote (5)",
+          "contentHash": "baeeaa609add93ce14354f9e38d13d7348d2dfa1f9882da67da89c3cdb85286d",
+          "translatedAt": 1796549575379,
+          "updatedAt": 1796549575379,
+          "hasTranslated": true,
+          "size": 39458
+        },
+        {
+          "id": "ch-0289",
+          "title": "Chapter 285: The Last Vote (6)",
+          "contentHash": "452745f08cf665fe766648ec9836d47724c6957cf133e1a9cb05bcf0289621cb",
+          "translatedAt": 1796549588495,
+          "updatedAt": 1796549588495,
+          "hasTranslated": true,
+          "size": 29112
+        },
+        {
+          "id": "ch-0290",
+          "title": "Chapter 286: The Last Vote. (7) (1 END)",
+          "contentHash": "879595ae65772d3abbf0359f210b1ffc780e1ace5c382d0e8de288581487a845",
+          "translatedAt": 1796549603416,
+          "updatedAt": 1796549603416,
+          "hasTranslated": true,
+          "size": 32874
+        },
+        {
+          "id": "ch-0291",
+          "title": "Chapter 287: 50th Floor (1)",
+          "contentHash": "d87adfcf1c5f7f9aab319044af88378803d7f09d2e472f6b0454df48e3ced782",
+          "translatedAt": 1796549619289,
+          "updatedAt": 1796549619289,
+          "hasTranslated": true,
+          "size": 31668
+        },
+        {
+          "id": "ch-0292",
+          "title": "Chapter 288: 50th Floor. (2)",
+          "contentHash": "6fd86a2f8eb238c02b1941e5550666f62bb73464cb468dc52ee64edf1fa98274",
+          "translatedAt": 1796549634754,
+          "updatedAt": 1796549634754,
+          "hasTranslated": true,
+          "size": 33956
+        },
+        {
+          "id": "ch-0293",
+          "title": "Chapter 289: 50th Floor (3)",
+          "contentHash": "ee973a61c68c7126ebd118e831508a2a1837bb64704331702d10c5c6b29ae768",
+          "translatedAt": 1796549652386,
+          "updatedAt": 1796549652386,
+          "hasTranslated": true,
+          "size": 38226
+        },
+        {
+          "id": "ch-0294",
+          "title": "Chapter 290: Abandoned Disciples (1)",
+          "contentHash": "37fe82e52478a1d12f626f40b59030fd70236244fad4527ef2a6b90db95d3f79",
+          "translatedAt": 1796549669710,
+          "updatedAt": 1796549669710,
+          "hasTranslated": true,
+          "size": 35491
+        },
+        {
+          "id": "ch-0295",
+          "title": "Chapter 291: Abandoned Disciples (2)",
+          "contentHash": "12222eec7cb3b78bfdbd3e488fd88a83957606c912d839fb9aa28cd064c3bc5e",
+          "translatedAt": 1796549686909,
+          "updatedAt": 1796549686909,
+          "hasTranslated": true,
+          "size": 36581
+        },
+        {
+          "id": "ch-0296",
+          "title": "Chapter 292: Abandoned Disciples (3)",
+          "contentHash": "f5beffd6922329156383b834fb5624ffedd0e80d958581d5c12cf01c1ef300c9",
+          "translatedAt": 1796549704267,
+          "updatedAt": 1796549704267,
+          "hasTranslated": true,
+          "size": 37047
+        },
+        {
+          "id": "ch-0297",
+          "title": "Chapter 293: Return of the Sword Emperor (1)",
+          "contentHash": "46ce6d045807be377278a0f2c5b73b00c4c7af70cddf06ffcf46c2fb7e59367f",
+          "translatedAt": 1796549723199,
+          "updatedAt": 1796549723199,
+          "hasTranslated": true,
+          "size": 37985
+        },
+        {
+          "id": "ch-0298",
+          "title": "Chapter 294: Return of the Sword Emperor (2)",
+          "contentHash": "f4cddfedf04a0570601159ebe796794b3e833716bd651dbf4e17090db4760c56",
+          "translatedAt": 1796549739275,
+          "updatedAt": 1796549739275,
+          "hasTranslated": true,
+          "size": 33257
+        },
+        {
+          "id": "ch-0299",
+          "title": "Chapter 295: Return of the Sword Emperor (3)",
+          "contentHash": "ef01cb38ff2eebd8eed8c7e52281816baa810823b43b35addc598efe94584c85",
+          "translatedAt": 1796549759824,
+          "updatedAt": 1796549759824,
+          "hasTranslated": true,
+          "size": 42005
+        },
+        {
+          "id": "ch-0300",
+          "title": "Chapter 296: He's a Legend (1)",
+          "contentHash": "85d03c6b90f0244be3039fed2615a2378ec799c681e79ca66fd4b802aa7f8f5e",
+          "translatedAt": 1796549777345,
+          "updatedAt": 1796549777345,
+          "hasTranslated": true,
+          "size": 36786
+        },
+        {
+          "id": "ch-0301",
+          "title": "Chapter 297: He's a Legend (2)",
+          "contentHash": "9a18195703bb279b67e1c3d6579c6ea5c516d3bbb27c067760976d6f7c49a0a3",
+          "translatedAt": 1796549795259,
+          "updatedAt": 1796549795259,
+          "hasTranslated": true,
+          "size": 38821
+        },
+        {
+          "id": "ch-0302",
+          "title": "Chapter 298: He's a Legend (3)",
+          "contentHash": "c480df878b9a712cb18d7134f39e1dee69513c8b4811d56c4e031fc007059ae8",
+          "translatedAt": 1796549811208,
+          "updatedAt": 1796549811208,
+          "hasTranslated": true,
+          "size": 35539
+        },
+        {
+          "id": "ch-0303",
+          "title": "Chương 299: Chiến Dịch Vĩ Đại (1)",
+          "contentHash": "965ec0b517fff764b6de5d07468ba4307509b068f458e5394b25cba5611fc308",
+          "translatedAt": 1796651210945,
+          "updatedAt": 1796651210945,
+          "hasTranslated": true,
+          "size": 36622
+        },
+        {
+          "id": "ch-0304",
+          "title": "Chương 300: Chiến Dịch Vĩ Đại (2)",
+          "contentHash": "8646dbad14f29ee5fcc13835bba1de4be87328b664f850fcd26c334c4c1982ef",
+          "translatedAt": 1796651210945,
+          "updatedAt": 1796651210945,
+          "hasTranslated": true,
+          "size": 32511
+        },
+        {
+          "id": "ch-0305",
+          "title": "Chapter 301: The Grand Campaign (3)",
+          "contentHash": "973053be8683d1c14c2064d512db633b86e8f50757df85f4d1f0ef66e7b7104b",
+          "translatedAt": 1796549860091,
+          "updatedAt": 1796549860091,
+          "hasTranslated": true,
+          "size": 34161
+        },
+        {
+          "id": "ch-0306",
+          "title": "Chapter 302: Grey Spider (1)",
+          "contentHash": "6eb5a2f0d74b66c461fe0ff6b0c29f8075ea9e58eef23f4335a312bdf893cd62",
+          "translatedAt": 1796549877170,
+          "updatedAt": 1796549877170,
+          "hasTranslated": true,
+          "size": 35684
+        },
+        {
+          "id": "ch-0307",
+          "title": "Chương 303: Nhện Xám (2)",
+          "contentHash": "1342bd485676da95fa856c12e6d6803982f5c141307841f64db9b71fecc0ec68",
+          "translatedAt": 1796651210946,
+          "updatedAt": 1796651210946,
+          "hasTranslated": true,
+          "size": 36637
+        },
+        {
+          "id": "ch-0308",
+          "title": "Chapter 304: Grey Spider (3)",
+          "contentHash": "60fe1ea6a5d200602f6f235ca09cc2c442cc9c4e9b24edf8fd1f0367a91676c1",
+          "translatedAt": 1796549911966,
+          "updatedAt": 1796549911966,
+          "hasTranslated": true,
+          "size": 37187
+        },
+        {
+          "id": "ch-0309",
+          "title": "Chapter 305: Reunion (1)",
+          "contentHash": "32ed754b9b3b766a8eba8c95ed88933d687f9c54393821c577254b6537fa9d55",
+          "translatedAt": 1796549929518,
+          "updatedAt": 1796549929518,
+          "hasTranslated": true,
+          "size": 38969
+        },
+        {
+          "id": "ch-0310",
+          "title": "Chapter 306: Reunion (2)",
+          "contentHash": "94d92a8218f8a5f802b46fb6d495d665e94eaff3b221bc8e74c1b4f343536ec6",
+          "translatedAt": 1796549945015,
+          "updatedAt": 1796549945015,
+          "hasTranslated": true,
+          "size": 30713
+        },
+        {
+          "id": "ch-0311",
+          "title": "Chapter 307: Reunion (3)",
+          "contentHash": "18e7007308d325c553faf290968cd15b5ddb253be634b446540566de21af6d67",
+          "translatedAt": 1796549962006,
+          "updatedAt": 1796549962006,
+          "hasTranslated": true,
+          "size": 38939
+        },
+        {
+          "id": "ch-0312",
+          "title": "Chapter 308: Layer by Layer (1)",
+          "contentHash": "f1848873e804e387fc9636912b72fe0fcf322a8c400b1e91a0766696092fa414",
+          "translatedAt": 1796549977473,
+          "updatedAt": 1796549977473,
+          "hasTranslated": true,
+          "size": 32084
+        },
+        {
+          "id": "ch-0313",
+          "title": "Chapter 309: Layer by Layer (2)",
+          "contentHash": "978045439333ef0d37117131028c597cb47ff1e54015acd7eb9ff0f1c1bc5e54",
+          "translatedAt": 1796549993445,
+          "updatedAt": 1796549993445,
+          "hasTranslated": true,
+          "size": 34212
+        },
+        {
+          "id": "ch-0314",
+          "title": "Chapter 310: Layer by Layer (3)",
+          "contentHash": "d2b8f117d50bd6a71c20c6a26133bd067e7759c514f6d4974cf0660fe371ea19",
+          "translatedAt": 1796550012646,
+          "updatedAt": 1796550012646,
+          "hasTranslated": true,
+          "size": 41829
+        },
+        {
+          "id": "ch-0315",
+          "title": "Chapter 311: The Next World (1)",
+          "contentHash": "524a2c66ad9b0a79b0e0681286af825b61e5de73ec705d5c47e3da4c8ecb9f86",
+          "translatedAt": 1796550034054,
+          "updatedAt": 1796550034054,
+          "hasTranslated": true,
+          "size": 47060
+        },
+        {
+          "id": "ch-0316",
+          "title": "Chapter 312: The Next World: (2)",
+          "contentHash": "4cf6133e51407a8dada30f324425a67d205191990f761e3a6fd04c496779f68f",
+          "translatedAt": 1796550057387,
+          "updatedAt": 1796550057387,
+          "hasTranslated": true,
+          "size": 48405
+        },
+        {
+          "id": "ch-0317",
+          "title": "Chương 313: Thế Giới Tiếp Theo (3)",
+          "contentHash": "033d9b77401e205066f25d3838a06f09f02bed60393ec20b1bcbcea9abfd141b",
+          "translatedAt": 1796651210946,
+          "updatedAt": 1796651210946,
+          "hasTranslated": true,
+          "size": 33503
+        },
+        {
+          "id": "ch-0318",
+          "title": "Chương 314: Tôi là fan (1)",
+          "contentHash": "732ff531db3f499d16975f5b70c39dbcc9f43425f1890407cbbbb48581c87e7e",
+          "translatedAt": 1796651210946,
+          "updatedAt": 1796651210946,
+          "hasTranslated": true,
+          "size": 32447
+        },
+        {
+          "id": "ch-0319",
+          "title": "Chapter 315: I'm a Fan (2)",
+          "contentHash": "fb26aacd61a7c5a9d654eaf26d43eaa4563269ebd5e2346588446bc86112813f",
+          "translatedAt": 1796550107401,
+          "updatedAt": 1796550107401,
+          "hasTranslated": true,
+          "size": 33888
+        },
+        {
+          "id": "ch-0320",
+          "title": "Chapter 316: I'm a Fan (3)",
+          "contentHash": "432d10abe6cbae7cda7cffe9389a539d849ef6dcf8453752196fd95ff36d05e0",
+          "translatedAt": 1796550123714,
+          "updatedAt": 1796550123714,
+          "hasTranslated": true,
+          "size": 32495
+        },
+        {
+          "id": "ch-0321",
+          "title": "Chapter 317: The Time Frontline of Two People (1)",
+          "contentHash": "14fee872f38913bf8973dee623845861637839deecc06d39c142db8aea7feffe",
+          "translatedAt": 1796550144492,
+          "updatedAt": 1796550144492,
+          "hasTranslated": true,
+          "size": 45451
+        },
+        {
+          "id": "ch-0322",
+          "title": "Chapter 318: The Time Front of Two People (2)",
+          "contentHash": "11f1c56dd7b11913d81bceeff0dcc42c71cfd88618fa62ce39c7aa8e1a936dde",
+          "translatedAt": 1796550158841,
+          "updatedAt": 1796550158841,
+          "hasTranslated": true,
+          "size": 32385
+        },
+        {
+          "id": "ch-0323",
+          "title": "Chapter 319: Infernal Path (1)",
+          "contentHash": "608701386b43cee1abbc84011cdbaaebd5d98aa3d77db6260f3ae89b87f563ac",
+          "translatedAt": 1796550178563,
+          "updatedAt": 1796550178563,
+          "hasTranslated": true,
+          "size": 39707
+        },
+        {
+          "id": "ch-0324",
+          "title": "Chapter 320: Infernal Path (2)",
+          "contentHash": "6ba21fcde3292a4f417597d5ebb3ef261eb14c261b0f873c31f341d8c0d123ce",
+          "translatedAt": 1796550194358,
+          "updatedAt": 1796550194358,
+          "hasTranslated": true,
+          "size": 35439
+        },
+        {
+          "id": "ch-0325",
+          "title": "Chapter 321: Infernal Path (3)",
+          "contentHash": "5c8466f08db074f90b84671336af5a2235e41aeb82a800ae5381c6c8b4e2ee77",
+          "translatedAt": 1796550210648,
+          "updatedAt": 1796550210648,
+          "hasTranslated": true,
+          "size": 36895
+        },
+        {
+          "id": "ch-0326",
+          "title": "Chapter 322: ■■■ only for you (1)",
+          "contentHash": "d00343b5ae2d9769204aa349ee690de5ee8b6ca7fcee1649251638e3ac716049",
+          "translatedAt": 1796550225627,
+          "updatedAt": 1796550225627,
+          "hasTranslated": true,
+          "size": 32880
+        },
+        {
+          "id": "ch-0327",
+          "title": "Chapter 323: ■■■ only for you (2)",
+          "contentHash": "24ac01c37c3515b4a9170c35eb2db69fd66c89ddb050dd8ec07dcaf6364d11e2",
+          "translatedAt": 1796550241856,
+          "updatedAt": 1796550241856,
+          "hasTranslated": true,
+          "size": 37459
+        },
+        {
+          "id": "ch-0328",
+          "title": "Chapter 324: A Music Box Only for You (3)",
+          "contentHash": "5417a801648a87caf632733d76d18c649f251d9cc20df8736919af7671b744f7",
+          "translatedAt": 1796550258093,
+          "updatedAt": 1796550258093,
+          "hasTranslated": true,
+          "size": 33969
+        },
+        {
+          "id": "ch-0329",
+          "title": "Chapter 325: God and King (1)",
+          "contentHash": "f2e5e7b5aba66f5e80444a6b2869134af5b90dcbf7ef0f04dbf37b8da7d56c1c",
+          "translatedAt": 1796550274256,
+          "updatedAt": 1796550274256,
+          "hasTranslated": true,
+          "size": 37398
+        },
+        {
+          "id": "ch-0330",
+          "title": "Chương 326: Thần và Vua (2)",
+          "contentHash": "d4f0336355eaecaddb1912c1847f5f924cad421dd07553d6ac72386607f3506e",
+          "translatedAt": 1796651210946,
+          "updatedAt": 1796651210946,
+          "hasTranslated": true,
+          "size": 32141
+        },
+        {
+          "id": "ch-0331",
+          "title": "Chương 327: Thần và Vua (3)",
+          "contentHash": "2f586cef182099d84bba40c658633d6f1956e9130a575ba3c959354e8829e521",
+          "translatedAt": 1796651210947,
+          "updatedAt": 1796651210947,
+          "hasTranslated": true,
+          "size": 35527
+        },
+        {
+          "id": "ch-0332",
+          "title": "Chapter 328: Starlight (1)",
+          "contentHash": "8df2a5fe90f88b5219d27e960e229bfeb8da37a0cce66bf90b0fb58b0b4109bf",
+          "translatedAt": 1796550320652,
+          "updatedAt": 1796550320652,
+          "hasTranslated": true,
+          "size": 31701
+        },
+        {
+          "id": "ch-0333",
+          "title": "Chương 329: Ánh Sao (2)",
+          "contentHash": "1a3fc7f17c272789b6a3a3ab59e66975282562d8e2edcebba7c62645bfeea9a8",
+          "translatedAt": 1796651210947,
+          "updatedAt": 1796651210947,
+          "hasTranslated": true,
+          "size": 29985
+        },
+        {
+          "id": "ch-0334",
+          "title": "Chapter 330: Starlight (3)",
+          "contentHash": "7715e36e208a3368c18dce1ce25d4a53cbc16862304d6c3b973af6052e7c6f42",
+          "translatedAt": 1796550351543,
+          "updatedAt": 1796550351543,
+          "hasTranslated": true,
+          "size": 34371
+        },
+        {
+          "id": "ch-0335",
+          "title": "Chapter 331: Glass Palace (1)",
+          "contentHash": "7a12ce685c260aa0f5eeadd2a00233565c92206624602f82f51f870a35f74ebb",
+          "translatedAt": 1796550365990,
+          "updatedAt": 1796550365990,
+          "hasTranslated": true,
+          "size": 33529
+        },
+        {
+          "id": "ch-0336",
+          "title": "Chapter 332: Glass Palace (2)",
+          "contentHash": "a460a0561bea0db2bcb1edb821a0ec52ef0486de567cfd39a529d39dfc35c15e",
+          "translatedAt": 1796550382777,
+          "updatedAt": 1796550382777,
+          "hasTranslated": true,
+          "size": 39676
+        },
+        {
+          "id": "ch-0337",
+          "title": "Chapter 333: Glass Palace. (3)",
+          "contentHash": "18059ebf526c95785417652c3c8de13fe193462415cabfecccfcd22509c471b2",
+          "translatedAt": 1796550397542,
+          "updatedAt": 1796550397542,
+          "hasTranslated": true,
+          "size": 34261
+        },
+        {
+          "id": "ch-0338",
+          "title": "Chapter 334: The Constellations' Auction (1)",
+          "contentHash": "c05bec121a691b19e03a8f48e0dbb0ccc2acb91697136a37cdd4e9c71aec4df1",
+          "translatedAt": 1796550412942,
+          "updatedAt": 1796550412942,
+          "hasTranslated": true,
+          "size": 30691
+        },
+        {
+          "id": "ch-0339",
+          "title": "Chapter 335: The Constellations' Auction. (2)",
+          "contentHash": "5e0ee7a621dbbba283c5451aafb9040c07526c62481fbefc423942c8b91e257c",
+          "translatedAt": 1796550427197,
+          "updatedAt": 1796550427197,
+          "hasTranslated": true,
+          "size": 32195
+        },
+        {
+          "id": "ch-0340",
+          "title": "Chapter 336: The Constellations' Auction. (3)",
+          "contentHash": "a26732d050b7bfa739e388f855e55b00dcc9b8693e35e65f4d69b4f0edbe6793",
+          "translatedAt": 1796550444029,
+          "updatedAt": 1796550444029,
+          "hasTranslated": true,
+          "size": 33929
+        },
+        {
+          "id": "ch-0341",
+          "title": "Chapter 337: Blood and Alcohol (1)",
+          "contentHash": "203ecb3456f2bd7c63f843c61a507bdfe5b77e83588c3495add4acaf2e2868de",
+          "translatedAt": 1796550462674,
+          "updatedAt": 1796550462674,
+          "hasTranslated": true,
+          "size": 37560
+        },
+        {
+          "id": "ch-0342",
+          "title": "Chapter 338: Blood and Alcohol (2)",
+          "contentHash": "4cf378dd8ebd1b1d49d3388ed2a378c38e96ac220fcd3b5b4c5e996c1549b373",
+          "translatedAt": 1796550478106,
+          "updatedAt": 1796550478106,
+          "hasTranslated": true,
+          "size": 34433
+        },
+        {
+          "id": "ch-0343",
+          "title": "Chapter 339: Blood and Alcohol (3)",
+          "contentHash": "3741b2906f2355f1556ee550c0c50df84bc60b0ec3fd7f0b13d15bad17f8eaf0",
+          "translatedAt": 1796550496345,
+          "updatedAt": 1796550496345,
+          "hasTranslated": true,
+          "size": 42040
+        },
+        {
+          "id": "ch-0344",
+          "title": "Chapter 340: Absolute Music Part (1)",
+          "contentHash": "45c79b7309745b0f864b758eef6dc9ab0404c67ac2f1f67b426b926dbe9cfdf7",
+          "translatedAt": 1796550512617,
+          "updatedAt": 1796550512617,
+          "hasTranslated": true,
+          "size": 33267
+        },
+        {
+          "id": "ch-0345",
+          "title": "Chapter 341: Absolute Music Part (2)",
+          "contentHash": "5215a4aa2d137765924a540e56fb943f99ff88de24ce85c5c46e8dfeb0eddb9f",
+          "translatedAt": 1796550527624,
+          "updatedAt": 1796550527624,
+          "hasTranslated": true,
+          "size": 32037
+        },
+        {
+          "id": "ch-0346",
+          "title": "Chapter 342: Absolute Music Part (3)",
+          "contentHash": "a2402aa788f7770fd5a8bda3070c86abcb106f25b69ac6a9a4832623b8616f34",
+          "translatedAt": 1796550545511,
+          "updatedAt": 1796550545511,
+          "hasTranslated": true,
+          "size": 38653
+        },
+        {
+          "id": "ch-0347",
+          "title": "Chapter 343: Absolute Music Part (4)",
+          "contentHash": "2446e6e58893b96a2e2e280573b765be0dfa285f8dad60a22e71c3fc2f98153d",
+          "translatedAt": 1796550580042,
+          "updatedAt": 1796550580042,
+          "hasTranslated": true,
+          "size": 31002
+        },
+        {
+          "id": "ch-0348",
+          "title": "Chapter 344: Full Moon Voyage (1)",
+          "contentHash": "1993eaccf55abb52455518614b270d6b18ece18c1ba7f90bc635067069bfcfe3",
+          "translatedAt": 1796550595284,
+          "updatedAt": 1796550595284,
+          "hasTranslated": true,
+          "size": 30971
+        },
+        {
+          "id": "ch-0349",
+          "title": "Chapter 345: Full Moon Voyage (2)",
+          "contentHash": "00a78ef005740202610c97e5e7a9400031ce1d9940b1a13c16fd6385cb19ccf4",
+          "translatedAt": 1796550611750,
+          "updatedAt": 1796550611750,
+          "hasTranslated": true,
+          "size": 30619
+        },
+        {
+          "id": "ch-0350",
+          "title": "Chương 346: Hải Trình Trăng Tròn (3)",
+          "contentHash": "3ab4919ed78681254044008f7b81d2a49564abd33256ecac963a55b2d2b8ad82",
+          "translatedAt": 1796651210947,
+          "updatedAt": 1796651210947,
+          "hasTranslated": true,
+          "size": 31189
+        },
+        {
+          "id": "ch-0351",
+          "title": "Chapter 347: Full Moon Voyage (4)",
+          "contentHash": "2d393130dc57b700f564451f52d5fac9a25b86ffed48796817251bf9cce10d31",
+          "translatedAt": 1796550641642,
+          "updatedAt": 1796550641642,
+          "hasTranslated": true,
+          "size": 28637
+        },
+        {
+          "id": "ch-0352",
+          "title": "Chương 348: Hải Trình Trăng Tròn (5)",
+          "contentHash": "ec922ce8c5a7d129991cc85c1b79ceabb9fe848ae86fd032fd48a0b4552b368b",
+          "translatedAt": 1796651210947,
+          "updatedAt": 1796651210947,
+          "hasTranslated": true,
+          "size": 34779
+        },
+        {
+          "id": "ch-0353",
+          "title": "Chapter 349: Full Moon Voyage (6)",
+          "contentHash": "30ca657cebb77dc5a6fe08094e4043adf527555f38c61bf768798f6d4b2d6824",
+          "translatedAt": 1796550731933,
+          "updatedAt": 1796550731933,
+          "hasTranslated": true,
+          "size": 31343
+        },
+        {
+          "id": "ch-0354",
+          "title": "Chương 350: Điểm Kết Trắng (1)",
+          "contentHash": "64051fb7cc7751966468717833c69fdd72318816131372519eb69c82af91e460",
+          "translatedAt": 1796651210947,
+          "updatedAt": 1796651210947,
+          "hasTranslated": true,
+          "size": 35879
+        },
+        {
+          "id": "ch-0355",
+          "title": "Chapter 351: White End Point (2)",
+          "contentHash": "9c5383aa40f12eb4f434f6b97349c4b2e56847c66ae9819037c8050c320e5f45",
+          "translatedAt": 1796550777218,
+          "updatedAt": 1796550777218,
+          "hasTranslated": true,
+          "size": 21490
+        },
+        {
+          "id": "ch-0356",
+          "title": "Chapter 352: White End Point (3)",
+          "contentHash": "43742871ab4a3d4a07967949d92a05b2e1a28da28970ada46022ee22d0751be6",
+          "translatedAt": 1796550857577,
+          "updatedAt": 1796550857577,
+          "hasTranslated": true,
+          "size": 35881
+        },
+        {
+          "id": "ch-0357",
+          "title": "Chapter 353: White End Point (4)",
+          "contentHash": "887d672db810dd7f51869f2e4682486146df4ec0ba7db5bd516449c7a38af9ae",
+          "translatedAt": 1796550943488,
+          "updatedAt": 1796550943488,
+          "hasTranslated": true,
+          "size": 38903
+        },
+        {
+          "id": "ch-0358",
+          "title": "Chương 354: Điểm Kết Trắng (5)",
+          "contentHash": "06cd81584f050c7066cb0efd7dba3ab0c5eb106a86bbef1d4510b892ccd29e2e",
+          "translatedAt": 1796651210948,
+          "updatedAt": 1796651210948,
+          "hasTranslated": true,
+          "size": 32898
+        },
+        {
+          "id": "ch-0359",
+          "title": "Chapter 355: White End Point (6)",
+          "contentHash": "1d5c7582e9b7c23beb9a8ac3eaf747977cad7e666e41f8996405e474371641cd",
+          "translatedAt": 1796550977650,
+          "updatedAt": 1796550977650,
+          "hasTranslated": true,
+          "size": 35680
+        },
+        {
+          "id": "ch-0360",
+          "title": "Chương 356: Trở Về Khởi Nguyên (1)",
+          "contentHash": "e95706d6185d0e2d4386c936adc5eaa292d60fc09082b863ca0489755ea9e60d",
+          "translatedAt": 1796651210948,
+          "updatedAt": 1796651210948,
+          "hasTranslated": true,
+          "size": 31390
+        },
+        {
+          "id": "ch-0361",
+          "title": "Chapter 357: Return to the Origin (2)",
+          "contentHash": "de8bcc5bee580cf01c267a7be5e4697708394199872de84f36b6041f42b0e70a",
+          "translatedAt": 1796553330817,
+          "updatedAt": 1796553330817,
+          "hasTranslated": true,
+          "size": 19012
+        },
+        {
+          "id": "ch-0362",
+          "title": "Chapter 358: Return to the Origin (3)",
+          "contentHash": "87414b9dedb6d8fe314c2f98ecb4f41a47e194738fa963f77d27d1c9e2131e01",
+          "translatedAt": 1796553345292,
+          "updatedAt": 1796553345292,
+          "hasTranslated": true,
+          "size": 34239
+        },
+        {
+          "id": "ch-0363",
+          "title": "Chapter 359: The Sky That Gathers Screams (1)",
+          "contentHash": "11b13479764cfbd106bda433ba2acb1b1247d3845fce636be93856d64ca1590b",
+          "translatedAt": 1796553360724,
+          "updatedAt": 1796553360724,
+          "hasTranslated": true,
+          "size": 35755
+        },
+        {
+          "id": "ch-0364",
+          "title": "Chapter 360: The Sky That Gathers Screams (2)",
+          "contentHash": "b5a739f7f37d240b7d1f9a8047fa776b7810e141865d903b82a69aeab4c5bd36",
+          "translatedAt": 1796553381756,
+          "updatedAt": 1796553381756,
+          "hasTranslated": true,
+          "size": 50449
+        },
+        {
+          "id": "ch-0365",
+          "title": "Chapter 361: The Sky That Gathers Screams (3)",
+          "contentHash": "410bf44c3fe670ba8eeda2cf5d8d631141fadecd0a07545715ca430e255d3c8e",
+          "translatedAt": 1796553404166,
+          "updatedAt": 1796553404166,
+          "hasTranslated": true,
+          "size": 40368
+        },
+        {
+          "id": "ch-0366",
+          "title": "Chapter 362: The Sky That Gathers Screams (4)",
+          "contentHash": "4d2cb0c46cfd775dfe6da33904300c0a3a761547122c6e6b6a27f12f0daa569e",
+          "translatedAt": 1796553418784,
+          "updatedAt": 1796553418784,
+          "hasTranslated": true,
+          "size": 33000
+        },
+        {
+          "id": "ch-0367",
+          "title": "Chapter 363: The Sky That Gathers Screams (5)",
+          "contentHash": "1c898153d0ea6f06a1d444368f81f40610f24286b96a36698ea028506b81f8c3",
+          "translatedAt": 1796553439844,
+          "updatedAt": 1796553439844,
+          "hasTranslated": true,
+          "size": 49679
+        },
+        {
+          "id": "ch-0368",
+          "title": "Chapter 364: 1st Floor (1)",
+          "contentHash": "726472b2936947c82789908bfec9072acbc534b3ca06d24d99bc10046f394bf6",
+          "translatedAt": 1796553457571,
+          "updatedAt": 1796553457571,
+          "hasTranslated": true,
+          "size": 34018
+        },
+        {
+          "id": "ch-0369",
+          "title": "Chương 365: Tầng 1 (2)",
+          "contentHash": "d89e6676db0cc315086d84c3ef499ccef769b8d8569f3cf15dc80d418ad752a7",
+          "translatedAt": 1796651210948,
+          "updatedAt": 1796651210948,
+          "hasTranslated": true,
+          "size": 30678
+        },
+        {
+          "id": "ch-0370",
+          "title": "Chapter 366: 1st Floor (3)",
+          "contentHash": "c33b9a147a69af269a95e69cbb1d0ee76350b05b3fcf20b6ac2ce14e3eb936f1",
+          "translatedAt": 1796553488541,
+          "updatedAt": 1796553488541,
+          "hasTranslated": true,
+          "size": 31884
+        },
+        {
+          "id": "ch-0371",
+          "title": "Chapter 367: Reverse Scale (1)",
+          "contentHash": "e09d099f64778de6f06c123a3252e6f9cf8e6b73f17be41823485b919cfba9a6",
+          "translatedAt": 1796553504731,
+          "updatedAt": 1796553504731,
+          "hasTranslated": true,
+          "size": 36036
+        },
+        {
+          "id": "ch-0372",
+          "title": "Chapter 368: Reverse Scale (2)",
+          "contentHash": "37cff5b6282354a75cc6f809ddc4d8980c40f271ed4f04d5aec3b309d8ea08db",
+          "translatedAt": 1796553532102,
+          "updatedAt": 1796553532102,
+          "hasTranslated": true,
+          "size": 32438
+        },
+        {
+          "id": "ch-0373",
+          "title": "Chapter 369: Reverse Scale (3)",
+          "contentHash": "c8166d8277806ba5e98d5642d9ca48e003113eae73e777ddddfab47da275e0e1",
+          "translatedAt": 1796553552013,
+          "updatedAt": 1796553552013,
+          "hasTranslated": true,
+          "size": 40712
+        },
+        {
+          "id": "ch-0374",
+          "title": "Chapter 370: Reverse Scale (4)",
+          "contentHash": "ee6b657604b0960f9cd0981bafd7547834ae9d26f23aaaea5ef015cfbbcbcb5d",
+          "translatedAt": 1796553567724,
+          "updatedAt": 1796553567724,
+          "hasTranslated": true,
+          "size": 33443
+        },
+        {
+          "id": "ch-0375",
+          "title": "Chapter 371: Home Base (1)",
+          "contentHash": "e364a674a7d934dfe218b9547c341b4a6f28f2d259ed1d0d24ec7bbd5dcd2297",
+          "translatedAt": 1796553582282,
+          "updatedAt": 1796553582282,
+          "hasTranslated": true,
+          "size": 30963
+        },
+        {
+          "id": "ch-0376",
+          "title": "Chapter 372: Home Base (2)",
+          "contentHash": "5bba5e142cbbb9b6018097867560813fbc88c43d7e54dc2f1afa1c627b981b69",
+          "translatedAt": 1796553596613,
+          "updatedAt": 1796553596613,
+          "hasTranslated": true,
+          "size": 32837
+        },
+        {
+          "id": "ch-0377",
+          "title": "Chapter 373: Blue Blood (1)",
+          "contentHash": "54760860f7098ed600cc3d92936a489bc9b688b39a8ac82a34c832f4339abf15",
+          "translatedAt": 1796553610956,
+          "updatedAt": 1796553610956,
+          "hasTranslated": true,
+          "size": 29657
+        },
+        {
+          "id": "ch-0378",
+          "title": "Chapter 374: Blue Blood (2)",
+          "contentHash": "33a99df19d08b29483b5cc1bc412c3fa99a4dda0c306e93dbc5ee9625fd35523",
+          "translatedAt": 1796553628869,
+          "updatedAt": 1796553628869,
+          "hasTranslated": true,
+          "size": 35621
+        },
+        {
+          "id": "ch-0379",
+          "title": "Chapter 375: Blue Blood (3)",
+          "contentHash": "1fd0532c63cc42f7be491bb52481ce4b7e9f21e5b2f42cc2f34eb159915705c6",
+          "translatedAt": 1796553647643,
+          "updatedAt": 1796553647643,
+          "hasTranslated": true,
+          "size": 43625
+        },
+        {
+          "id": "ch-0380",
+          "title": "Chương 376: Nơi Được Gọi Là Thánh Địa (1)",
+          "contentHash": "8b5ec160e7b2bf93faa398e1ba3d9e2422bbdbafdfd346224cdd58727bb66c08",
+          "translatedAt": 1796651210948,
+          "updatedAt": 1796651210948,
+          "hasTranslated": true,
+          "size": 32904
+        },
+        {
+          "id": "ch-0381",
+          "title": "Chapter 377: The Place Called Sanctuary (2)",
+          "contentHash": "905a71d199f3c9cff59ff6b6c2ef8bdd3b653f2be35424649318a9fb64862600",
+          "translatedAt": 1796553678223,
+          "updatedAt": 1796553678223,
+          "hasTranslated": true,
+          "size": 31853
+        },
+        {
+          "id": "ch-0382",
+          "title": "Chapter 378: The Place Called Sanctuary (3)",
+          "contentHash": "0ac985451adfc5cde83eb40cf1253af0a91c34bf5f8616a555ad7afeac216a62",
+          "translatedAt": 1796553692940,
+          "updatedAt": 1796553692940,
+          "hasTranslated": true,
+          "size": 33792
+        },
+        {
+          "id": "ch-0383",
+          "title": "Chapter 379: The Gardener of the Withered Flowers (1)",
+          "contentHash": "dbde26c265b6794949405d4d4bc409415afe864cdd6ef0e172fee5ca79393da5",
+          "translatedAt": 1796553707640,
+          "updatedAt": 1796553707640,
+          "hasTranslated": true,
+          "size": 33187
+        },
+        {
+          "id": "ch-0384",
+          "title": "Chapter 380: The Gardener of the Withered Flowers (2)",
+          "contentHash": "be6c4ce669dc7a64392a85f4f04ad54e07f357f879625cbf13035d1e1cf15f29",
+          "translatedAt": 1796553722235,
+          "updatedAt": 1796553722235,
+          "hasTranslated": true,
+          "size": 31650
+        },
+        {
+          "id": "ch-0385",
+          "title": "Chapter 381: The Gardener of Withered Flowers (3)",
+          "contentHash": "8d3d8cae18c9109dff78f425906430c7726a712cb0d85793aeb2e37fb89b456e",
+          "translatedAt": 1796553752703,
+          "updatedAt": 1796553752703,
+          "hasTranslated": true,
+          "size": 34473
+        },
+        {
+          "id": "ch-0386",
+          "title": "Chapter 382: The Gardener of Withered Flowers (4)",
+          "contentHash": "ff73bbd94cc5263a0af6098ec758536053cbba0bdf4fc5481318dc2f41bd91a9",
+          "translatedAt": 1796553771938,
+          "updatedAt": 1796553771938,
+          "hasTranslated": true,
+          "size": 48685
+        },
+        {
+          "id": "ch-0387",
+          "title": "Chapter 383: The Nine Keys (1)",
+          "contentHash": "20a41f7b54913b10041f624a3e8346f3cb6ebcb3c71e207a484e5d6f3e87555b",
+          "translatedAt": 1796553787433,
+          "updatedAt": 1796553787433,
+          "hasTranslated": true,
+          "size": 32680
+        },
+        {
+          "id": "ch-0388",
+          "title": "Chapter 384: The Nine Keys (2)",
+          "contentHash": "34b443b3e0931cb9ea299c089860bc2cc027846d6ccdf462af3fdb53d3503a04",
+          "translatedAt": 1796553802227,
+          "updatedAt": 1796553802227,
+          "hasTranslated": true,
+          "size": 33014
+        },
+        {
+          "id": "ch-0389",
+          "title": "Chương 385: Khu Vườn Thời Gian (1)",
+          "contentHash": "9bd2a6c1117cabc379f3b4c6aeff802529ea2dd8eb475bb8e2c7833a6abc506e",
+          "translatedAt": 1796651210949,
+          "updatedAt": 1796651210949,
+          "hasTranslated": true,
+          "size": 33291
+        },
+        {
+          "id": "ch-0390",
+          "title": "Chapter 386: The Garden of Time (2)",
+          "contentHash": "0881e74aad45960d63f739ad42e6cb9dd8255252708005f8774db58fa206f34c",
+          "translatedAt": 1796553835833,
+          "updatedAt": 1796553835833,
+          "hasTranslated": true,
+          "size": 29716
+        },
+        {
+          "id": "ch-0391",
+          "title": "Chương 387: Khu Vườn Thời Gian (3)",
+          "contentHash": "0ef13b7ebe7c616dc3a2d8d3553b3d10061fe41a49bb475e8ec9c7e1b482be1b",
+          "translatedAt": 1796651210949,
+          "updatedAt": 1796651210949,
+          "hasTranslated": true,
+          "size": 30380
+        },
+        {
+          "id": "ch-0392",
+          "title": "Chapter 388: The Time He Waited, The Time He Walked (1)",
+          "contentHash": "d31c259fee8b4752b50fbd481c1a05a80befe32ddf1614dcda21e26f5906ac7d",
+          "translatedAt": 1796553867470,
+          "updatedAt": 1796553867470,
+          "hasTranslated": true,
+          "size": 36421
+        },
+        {
+          "id": "ch-0393",
+          "title": "Chapter 389: The Time He Waited, The Time He Walked (2)",
+          "contentHash": "aeedfbeabb86f85d3ce1e58a5a5ee2f9e61688439ff0007ca5c93b2a0d8935d3",
+          "translatedAt": 1796553884148,
+          "updatedAt": 1796553884148,
+          "hasTranslated": true,
+          "size": 32853
+        },
+        {
+          "id": "ch-0394",
+          "title": "Chapter 390: The Time He Waited, The Time He Walked (3)",
+          "contentHash": "607a57a01d5e81b094a15d5cc54cc34045631ff7c06abca8fef9e63852e07592",
+          "translatedAt": 1796553901520,
+          "updatedAt": 1796553901520,
+          "hasTranslated": true,
+          "size": 34223
+        },
+        {
+          "id": "ch-0395",
+          "title": "Chapter 391: The Time He Waited, The Time He Walked (4)",
+          "contentHash": "d9b5542413658de0f8bff7bdcb33da514cff001ccd0e49302314def6d33c4592",
+          "translatedAt": 1796553930904,
+          "updatedAt": 1796553930904,
+          "hasTranslated": true,
+          "size": 29775
+        },
+        {
+          "id": "ch-0396",
+          "title": "Chapter 392: The Time He Waited, The Time He Walked (5)",
+          "contentHash": "e91122fe2445906f2e3edfa59167a5ce84120d536ba4a4a327b28c22d82ad4af",
+          "translatedAt": 1796553947259,
+          "updatedAt": 1796553947259,
+          "hasTranslated": true,
+          "size": 25835
+        },
+        {
+          "id": "ch-0397",
+          "title": "Chapter 393: The Time He Waited, The Time He Walked (6)",
+          "contentHash": "5da6b8665c977b10c1820cff2bfbae9a545786d4b2391c71541cc86e19b7c5b8",
+          "translatedAt": 1796553963666,
+          "updatedAt": 1796553963666,
+          "hasTranslated": true,
+          "size": 36691
+        },
+        {
+          "id": "ch-0398",
+          "title": "Chapter 394: The Time He Waited, The Time He Walked (7)",
+          "contentHash": "d22d8af8b0c8323f3f3021c19b766e80813d9fbd586c0bc80f933ebe6bb3a6dc",
+          "translatedAt": 1796553980073,
+          "updatedAt": 1796553980073,
+          "hasTranslated": true,
+          "size": 38036
+        },
+        {
+          "id": "ch-0399",
+          "title": "Chapter 395: The Time He Waited, The Time He Walked (8)",
+          "contentHash": "bfbd12ad207da0412e0ab51eec74cf260914476ba8b00b078aceb557ec5eff85",
+          "translatedAt": 1796553995734,
+          "updatedAt": 1796553995734,
+          "hasTranslated": true,
+          "size": 38396
+        },
+        {
+          "id": "ch-0400",
+          "title": "Chapter 396: Your World and Mine (1)",
+          "contentHash": "016d48d8fa492345abdf304a560ed8d40ad89b0907e0b2cf8cba0ad63b3a1f7e",
+          "translatedAt": 1796554009448,
+          "updatedAt": 1796554009448,
+          "hasTranslated": true,
+          "size": 30736
+        },
+        {
+          "id": "ch-0401",
+          "title": "Chapter 397: Your World and Mine (2)",
+          "contentHash": "7c977026b998e2002aa4fa771290604edcf99d6bb025586f186938e2dbfddc0a",
+          "translatedAt": 1796554022662,
+          "updatedAt": 1796554022662,
+          "hasTranslated": true,
+          "size": 31679
+        },
+        {
+          "id": "ch-0402",
+          "title": "Chương 398: Thế Giới Của Ngươi Và Của Ta (3)",
+          "contentHash": "34d2164aba318d66c390273c46c3fa201d03eadf6ac756bd3c7b5f89d5c4e12d",
+          "translatedAt": 1796651210949,
+          "updatedAt": 1796651210949,
+          "hasTranslated": true,
+          "size": 40587
+        },
+        {
+          "id": "ch-0403",
+          "title": "Chapter 399: SSS-Class Suicide Hunter (1)",
+          "contentHash": "a1e7319b10346c941be8dc3cd0369886ff787b12896a8454851a87a6d653536d",
+          "translatedAt": 1796554055527,
+          "updatedAt": 1796554055527,
+          "hasTranslated": true,
+          "size": 34648
+        },
+        {
+          "id": "ch-0404",
+          "title": "Chapter 400: SSS-Class Suicide Hunter (2)",
+          "contentHash": "ba8e0d1e38a563bfc42bad5f0461e22390ec54589c0a0d206230f5f54dd6ec57",
+          "translatedAt": 1796554086708,
+          "updatedAt": 1796554086708,
+          "hasTranslated": true,
+          "size": 27871
+        },
+        {
+          "id": "ch-0405",
+          "title": "Chapter 401: Author and Translator's Note",
+          "contentHash": "59eb27dab49d0caf9f5439521553662a2753a83ce8e292eccb133713a894c5ea",
+          "translatedAt": 1796554093986,
+          "updatedAt": 1796554093986,
+          "hasTranslated": true,
+          "size": 8835
+        }
+      ]
+    },
+    {
+      "id": "novel-178883255f",
+      "title": "Con Đường Đế Vương (LMS)",
+      "genre": "sat-nghia",
+      "cover": "",
+      "category": "reading",
+      "updatedAt": 1797099885214,
+      "chapterCount": 1,
+      "chapters": [
+        {
+          "id": "ch-0001",
+          "title": "Chương 1: Sự Ra Đời Của Một Dark Gamer",
+          "contentHash": "af44fcd5880d5a135d3bac75f9f6c0ba952e881f3668e6b41d972161f7fadbb1",
+          "translatedAt": 1797099885214,
+          "updatedAt": 1797099885214,
+          "hasTranslated": true,
+          "size": 84377
+        }
+      ]
+    }
+  ]
+}

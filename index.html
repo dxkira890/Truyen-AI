@@ -3,54 +3,65 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f1115" id="meta-theme-color" />
+  <meta name="theme-color" content="#12151c" id="meta-theme-color" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Truyện AI - Đọc & Biên Dịch Gemini</title>
+  <title>Truyện AI v2 - Kệ Sách & Nghe Truyện Điềm Đạm</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Toast notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <!-- VIEW 1: LIBRARY (THƯ VIỆN) -->
+  <!-- VIEW 1: BOOKSHELF (KỆ SÁCH) -->
   <section id="view-library" class="view active">
     <header class="app-header">
       <div class="header-left">
         <span class="logo-badge">AI</span>
-        <h1>Thư Viện Truyện</h1>
+        <h1>Kệ Sách Truyện</h1>
       </div>
       <div class="header-actions">
-        <button class="icon-btn" id="btn-cloud-sync" title="Đồng bộ truyện từ Cloud" aria-label="Đồng bộ Cloud">☁️</button>
+        <button class="icon-btn" id="btn-cloud-sync" title="Đồng bộ ngay từ GitHub" aria-label="Đồng bộ ngay">☁️</button>
+        <button class="icon-btn" id="btn-open-trash" title="Thùng rác khôi phục" aria-label="Thùng rác">🗑️</button>
         <button class="icon-btn" id="btn-quick-theme" title="Đổi giao diện Sáng/Tối" aria-label="Đổi giao diện">🌓</button>
         <button class="icon-btn" id="btn-open-settings" title="Cài đặt" aria-label="Cài đặt">⚙️</button>
       </div>
     </header>
 
     <main class="container">
-      <!-- Quick Resume Banner -->
+      <!-- Quick Resume Banner (Read + Listen) -->
       <div id="resume-banner" class="resume-banner hidden">
         <div class="resume-info">
-          <div class="resume-label">Đọc tiếp lần trước</div>
+          <div class="resume-label">Tiếp tục lần trước</div>
           <div class="resume-title" id="resume-novel-title"></div>
           <div class="resume-sub" id="resume-chapter-title"></div>
         </div>
-        <button class="btn btn-primary btn-sm" id="btn-resume-now">Đọc ngay</button>
+        <div class="btn-row" style="flex-shrink:0;">
+          <button class="btn btn-primary btn-sm" id="btn-resume-now">📖 Đọc tiếp</button>
+          <button class="btn btn-outline btn-sm" id="btn-listen-resume">🎧 Nghe tiếp</button>
+        </div>
       </div>
 
-      <!-- API Key warning if missing (dismissible) -->
+      <!-- Dismissible API Key notice -->
       <div id="api-warning" class="alert-banner hidden">
-        <span>Chưa nhập <b>Gemini API Key</b> (truyện dịch sẵn vẫn đọc bình thường; chỉ cần Key khi dịch mới).</span>
+        <span>Chưa nhập <b>Gemini API Key</b> (giọng Điềm Đạm &amp; truyện dịch sẵn vẫn dùng bình thường miễn phí).</span>
         <div class="btn-row" style="flex-shrink:0;">
           <button class="btn btn-sm btn-outline" id="btn-goto-api">Nhập Key</button>
           <button class="icon-btn" id="btn-dismiss-api-warn" title="Ẩn thông báo" aria-label="Ẩn">✕</button>
         </div>
       </div>
 
+      <!-- Category Filter Pills -->
+      <div class="filter-pills" id="shelf-filters">
+        <button class="pill active" data-cat="all">Tất cả</button>
+        <button class="pill" data-cat="reading">Đang đọc</button>
+        <button class="pill" data-cat="later">Đọc sau</button>
+        <button class="pill" data-cat="done">Hoàn thành</button>
+      </div>
+
       <div class="section-bar">
-        <h2>Danh sách truyện (<span id="novel-count">0</span>)</h2>
+        <h2>Kệ sách (<span id="novel-count">0</span>)</h2>
         <div class="btn-row">
           <label class="btn btn-outline btn-sm file-btn" title="Nhập trực tiếp file .epub hoặc .txt">
             📂 Nhập EPUB
@@ -60,16 +71,16 @@
         </div>
       </div>
 
-      <div id="novel-list" class="novel-list"></div>
+      <div id="novel-list" class="novel-grid"></div>
       <div id="empty-library" class="empty-state hidden">
         <div class="empty-icon">📚</div>
-        <p>Chưa có truyện nào trong thư viện.</p>
-        <p class="muted">Bấm <b>"+ Thêm truyện"</b> để tạo bộ truyện đầu tiên, dán chữ convert hoặc link web để dịch và đọc.</p>
+        <p>Chưa có truyện nào trong mục này.</p>
+        <p class="muted">Bấm <b>"+ Thêm truyện"</b>, <b>"📂 Nhập EPUB"</b> hoặc <b>☁️ Đồng bộ ngay</b>.</p>
       </div>
     </main>
   </section>
 
-  <!-- VIEW 2: NOVEL DETAIL / TOC / IMPORT / GLOSSARY -->
+  <!-- VIEW 2: NOVEL DETAIL / TOC / SEARCH / BOOKMARKS / IMPORT / GLOSSARY -->
   <section id="view-novel" class="view">
     <header class="app-header">
       <div class="header-left">
@@ -77,13 +88,15 @@
         <h1 id="novel-detail-title" class="truncate">Tên truyện</h1>
       </div>
       <div class="header-actions">
-        <button class="icon-btn" id="btn-novel-settings" title="Sửa thông tin truyện" aria-label="Sửa truyện">✏️</button>
+        <button class="icon-btn" id="btn-novel-settings" title="Sửa thông tin & Ảnh bìa" aria-label="Sửa truyện">✏️</button>
       </div>
     </header>
 
-    <nav class="tabs" role="tablist">
+    <nav class="tabs scrollable-tabs" role="tablist">
       <button class="tab active" data-tab="chapters">Mục lục (<span id="chapter-count">0</span>)</button>
-      <button class="tab" data-tab="import">+ Thêm chương</button>
+      <button class="tab" data-tab="bookmarks">Đánh dấu (<span id="bookmark-count">0</span>)</button>
+      <button class="tab" data-tab="search">Tìm kiếm</button>
+      <button class="tab" data-tab="import">+ Chương</button>
       <button class="tab" data-tab="glossary">Từ điển (<span id="glossary-count">0</span>)</button>
     </nav>
 
@@ -93,26 +106,46 @@
         <div class="batch-bar">
           <button class="btn btn-primary btn-sm" id="btn-batch-translate">✨ Dịch chương chưa dịch</button>
           <button class="btn btn-outline btn-sm hidden" id="btn-novel-continue">▶ Đọc tiếp</button>
-          <button class="btn btn-outline btn-sm" id="btn-sort-chapters" title="Sắp xếp lại thứ tự chương">↕️ Tăng dần</button>
+          <button class="btn btn-outline btn-sm" id="btn-sort-chapters">↕️ Tăng dần</button>
           <button class="btn btn-danger btn-sm hidden" id="btn-batch-cancel">Dừng dịch</button>
           <div id="batch-progress" class="batch-progress hidden"></div>
         </div>
         <div class="form-group">
-          <input type="text" id="chapter-search" placeholder="🔍 Tìm tên hoặc số chương..." />
+          <input type="text" id="chapter-search" placeholder="🔍 Lọc tên hoặc số chương..." />
         </div>
         <div id="chapter-list" class="chapter-list"></div>
         <div id="empty-chapters" class="empty-state hidden">
           <div class="empty-icon">📄</div>
           <p>Truyện chưa có chương nào.</p>
-          <p class="muted">Chuyển sang tab <b>"+ Thêm chương"</b> để dán nội dung convert hoặc nhập link web.</p>
         </div>
+      </div>
+
+      <!-- TAB: BOOKMARKS & NOTES -->
+      <div id="tab-bookmarks" class="tab-panel">
+        <div id="bookmark-list" class="chapter-list"></div>
+        <div id="empty-bookmarks" class="empty-state">
+          <div class="empty-icon">🔖</div>
+          <p>Chưa có đánh dấu hay ghi chú nào.</p>
+          <p class="muted small">Khi đang đọc, chạm vào 1 đoạn văn (lúc thanh công cụ đang hiện hoặc bấm giữ) để thêm Đánh dấu / Ghi chú.</p>
+        </div>
+      </div>
+
+      <!-- TAB: GLOBAL SEARCH IN NOVEL -->
+      <div id="tab-search" class="tab-panel">
+        <div class="card">
+          <div class="input-row">
+            <input type="text" id="global-search-input" placeholder="Tìm tên nhân vật, câu nói trong toàn bộ truyện..." />
+            <button class="btn btn-primary btn-sm" id="btn-global-search">Tìm</button>
+          </div>
+        </div>
+        <div id="global-search-results" class="chapter-list"></div>
       </div>
 
       <!-- TAB: IMPORT -->
       <div id="tab-import" class="tab-panel">
         <div class="card">
           <h3>📂 Nhập từ file .EPUB / .TXT trên điện thoại</h3>
-          <p class="muted small">Chọn file <code>.epub</code> hoặc <code>.txt</code> đã tải về máy — app tự tách toàn bộ chương vào mục lục mà không cần PC.</p>
+          <p class="muted small">Chọn file <code>.epub</code> hoặc <code>.txt</code> đã tải về máy — tự tách chương &amp; ảnh bìa.</p>
           <label class="btn btn-primary btn-sm file-btn">
             Chọn file .epub / .txt
             <input type="file" id="input-novel-epub" accept=".epub,.txt" hidden />
@@ -121,29 +154,18 @@
         </div>
 
         <div class="card">
-          <h3>Lấy từ Link Web (Thử nghiệm)</h3>
-          <p class="muted small">Dán link chương truyện. Lưu ý: Một số trang bật chống bot Cloudflare hoặc nằm trong vBook sẽ không tải trực tiếp được — khi đó hãy dùng cách dán chữ bên dưới.</p>
-          <div class="input-row">
-            <input type="url" id="import-url" placeholder="https://..." />
-            <button class="btn btn-outline" id="btn-fetch-url">Lấy chữ</button>
-          </div>
-          <div id="fetch-status" class="muted small mt-1"></div>
-        </div>
-
-        <div class="card">
           <h3>Dán văn bản (Hỗ trợ tách nhiều chương)</h3>
-          <p class="muted small">Dán 1 hoặc nhiều chương cùng lúc. App tự nhận diện các dòng như <code>Chương 1...</code>, <code>Hồi 2...</code>, <code>Chapter 3...</code> để tách thành mục lục.</p>
           <div class="form-group">
-            <label for="import-title">Tiêu đề (nếu chỉ dán 1 chương không có tiêu đề)</label>
+            <label for="import-title">Tiêu đề (nếu chỉ dán 1 chương)</label>
             <input type="text" id="import-title" placeholder="Ví dụ: Chương 1: Khởi đầu" />
           </div>
           <div class="form-group">
-            <label for="import-text">Nội dung truyện convert</label>
-            <textarea id="import-text" rows="8" placeholder="Dán nội dung truyện vào đây..."></textarea>
+            <label for="import-text">Nội dung truyện</label>
+            <textarea id="import-text" rows="7" placeholder="Dán nội dung truyện vào đây..."></textarea>
           </div>
           <div class="btn-row">
             <button class="btn btn-outline" id="btn-add-only">Lưu vào mục lục</button>
-            <button class="btn btn-primary" id="btn-add-and-translate">Lưu & Dịch ngay</button>
+            <button class="btn btn-primary" id="btn-add-and-translate">Lưu &amp; Dịch ngay</button>
           </div>
         </div>
       </div>
@@ -152,15 +174,14 @@
       <div id="tab-glossary" class="tab-panel">
         <div class="card">
           <h3>Từ điển tên nhân vật / địa danh</h3>
-          <p class="muted small">Thêm các tên riêng để Gemini dịch đồng nhất xuyên suốt tất cả các chương của bộ truyện này.</p>
           <div class="glossary-form">
-            <input type="text" id="glossary-src" placeholder="Tên gốc / Convert (VD: Lý Phàm)" />
-            <input type="text" id="glossary-dst" placeholder="Tên chuẩn (VD: Lục Phàm)" />
+            <input type="text" id="glossary-src" placeholder="Tên gốc / Convert" />
+            <input type="text" id="glossary-dst" placeholder="Tên chuẩn" />
             <button class="btn btn-primary btn-sm" id="btn-add-glossary">Thêm</button>
           </div>
           <details class="bulk-glossary-box">
-            <summary class="muted small">📋 Nhập nhanh nhiều tên cùng lúc (dán từ vBook/STV)</summary>
-            <textarea id="glossary-bulk" rows="4" class="mt-1" placeholder="Mỗi dòng 1 cặp dạng: Tên gốc = Tên chuẩn&#10;VD:&#10;Lý Phàm = Lục Phàm&#10;Thanh Vân Tông = Thanh Vân Môn"></textarea>
+            <summary class="muted small">📋 Nhập nhanh nhiều tên cùng lúc (Tên gốc = Tên chuẩn)</summary>
+            <textarea id="glossary-bulk" rows="4" class="mt-1" placeholder="Lý Phàm = Lục Phàm"></textarea>
             <button class="btn btn-outline btn-sm mt-1" id="btn-add-glossary-bulk">Nhập hàng loạt</button>
           </details>
           <div id="glossary-list" class="glossary-list"></div>
@@ -174,7 +195,6 @@
 
   <!-- VIEW 3: READER (TRÌNH ĐỌC) -->
   <section id="view-reader" class="view reader-view">
-    <!-- Top Floating Bar -->
     <header id="reader-top-bar" class="reader-bar reader-top-bar">
       <button class="icon-btn" id="btn-reader-back" aria-label="Về mục lục">←</button>
       <div class="reader-title-wrap">
@@ -182,17 +202,23 @@
         <div id="reader-chapter-name" class="reader-chapter-name truncate"></div>
       </div>
       <div class="header-actions">
-        <button class="icon-btn" id="btn-reader-tts" title="Nghe truyện (TTS)" aria-label="Nghe truyện">🔊</button>
+        <button class="icon-btn" id="btn-reader-tts" title="Nghe truyện (Điềm Đạm)" aria-label="Nghe truyện">🎧</button>
         <button class="icon-btn" id="btn-reader-toggle-src" title="Xem bản gốc / bản dịch">🔄</button>
         <button class="icon-btn" id="btn-reader-appearance" title="Giao diện đọc">Aa</button>
       </div>
     </header>
 
-    <!-- Main Reading Area -->
     <article id="reader-scroll-area" class="reader-scroll-area">
       <div id="reader-content-wrap" class="reader-content-wrap">
         <h2 id="reader-heading" class="reader-heading"></h2>
         <div id="reader-status-pill" class="reader-status-pill hidden"></div>
+        <div id="reader-conflict-bar" class="alert-banner hidden">
+          <span>⚠️ Có 2 phiên bản dịch khác nhau cho chương này.</span>
+          <div class="btn-row">
+            <button class="btn btn-sm btn-outline" id="btn-keep-local-ver">Giữ bản trên máy</button>
+            <button class="btn btn-sm btn-primary" id="btn-use-cloud-ver">Dùng bản GitHub</button>
+          </div>
+        </div>
         <div id="reader-body" class="reader-body"></div>
 
         <div class="reader-end-nav">
@@ -202,12 +228,18 @@
       </div>
     </article>
 
-    <!-- Thin always-visible reading progress line (2px) -->
+    <!-- Paragraph Context Action Bar (Bookmark / Note / Listen from here) -->
+    <div id="para-action-bar" class="para-action-bar hidden">
+      <button class="btn btn-sm btn-outline" id="btn-para-bookmark">🔖 Đánh dấu</button>
+      <button class="btn btn-sm btn-outline" id="btn-para-note">📝 Ghi chú</button>
+      <button class="btn btn-sm btn-primary" id="btn-para-listen">🎧 Nghe từ đây</button>
+      <button class="icon-btn" id="btn-para-close">✕</button>
+    </div>
+
     <div id="reader-mini-progress" class="reader-mini-progress">
       <div id="reader-mini-progress-fill" class="reader-mini-progress-fill"></div>
     </div>
 
-    <!-- Auto-scroll / TTS Floating Pill (when bars are hidden) -->
     <button id="autoscroll-pill" class="autoscroll-pill hidden" title="Bấm để tạm dừng / tiếp tục">
       <span id="autoscroll-pill-text">▶ Đang cuộn</span>
     </button>
@@ -227,7 +259,7 @@
       </div>
     </div>
 
-    <!-- Bottom Floating Bar -->
+    <!-- Reader Bottom Floating Bar -->
     <footer id="reader-bottom-bar" class="reader-bar reader-bottom-bar">
       <div class="reader-progress-row">
         <span id="reader-percent" class="small muted">0%</span>
@@ -237,19 +269,19 @@
 
       <div class="reader-autoscroll-row">
         <button class="btn btn-sm btn-outline nowrap" id="btn-toggle-autoscroll">▶ Cuộn</button>
-        <button class="icon-btn speed-step-btn" id="btn-speed-down" title="Giảm 1%" aria-label="Giảm tốc độ">−</button>
+        <button class="icon-btn speed-step-btn" id="btn-speed-down" title="Giảm 1%">−</button>
         <input type="range" id="autoscroll-speed" min="1" max="100" step="1" value="25" />
-        <button class="icon-btn speed-step-btn" id="btn-speed-up" title="Tăng 1%" aria-label="Tăng tốc độ">+</button>
+        <button class="icon-btn speed-step-btn" id="btn-speed-up" title="Tăng 1%">+</button>
         <span id="autoscroll-speed-val" class="small muted nowrap" style="min-width:34px;text-align:right;">25%</span>
       </div>
 
       <div class="reader-autoscroll-row">
-        <label class="autonext-toggle" title="Tự chuyển sang chương kế tiếp khi đọc hết">
+        <label class="autonext-toggle">
           <input type="checkbox" id="chk-auto-next" checked />
           <span class="small">Tự sang chương</span>
         </label>
         <span class="speed-label nowrap" style="margin-left:auto;">⏰</span>
-        <select id="sleep-timer-select" class="tts-voice-select" style="max-width:165px;">
+        <select id="sleep-timer-select" class="tts-voice-select" style="max-width:155px;">
           <option value="0">Tắt hẹn giờ</option>
           <option value="15">15 phút</option>
           <option value="30">30 phút</option>
@@ -258,20 +290,6 @@
           <option value="chapter">Hết chương này</option>
         </select>
         <span id="sleep-timer-badge" class="small sleep-badge hidden"></span>
-      </div>
-
-      <div id="tts-control-row" class="tts-panel hidden">
-        <div class="reader-autoscroll-row">
-          <button class="btn btn-sm btn-primary nowrap" id="btn-tts-playpause">⏸ Dừng</button>
-          <label class="speed-label nowrap" for="tts-rate">Tốc độ</label>
-          <input type="range" id="tts-rate" min="0.7" max="1.8" step="0.1" value="1.1" />
-          <span id="tts-rate-val" class="small muted nowrap">1.1x</span>
-          <button class="btn btn-sm btn-danger nowrap" id="btn-tts-stop">Tắt</button>
-        </div>
-        <div class="reader-autoscroll-row">
-          <label class="speed-label nowrap" for="tts-voice-select">Giọng đọc</label>
-          <select id="tts-voice-select" class="tts-voice-select"></select>
-        </div>
       </div>
 
       <div class="reader-nav-row">
@@ -283,7 +301,64 @@
     </footer>
   </section>
 
-  <!-- MODAL: NEW / EDIT NOVEL -->
+  <!-- PERSISTENT MINI-PLAYER (DOCKED ACROSS VIEWS WHEN AUDIO IS ACTIVE/PAUSED) -->
+  <div id="mini-player" class="mini-player hidden">
+    <div class="mini-player-top" id="mini-player-header">
+      <div style="min-width:0; flex:1;">
+        <div class="mini-player-title truncate" id="mp-chapter-title">Điềm Đạm · Nam ấm</div>
+        <div class="mini-player-status truncate" id="mp-status-text">Sẵn sàng</div>
+      </div>
+      <div class="btn-row" style="flex-shrink:0;">
+        <button class="icon-btn" id="mp-btn-download" title="Tải WAV nghe offline" aria-label="Tải WAV">↓</button>
+        <button class="icon-btn" id="mp-btn-expand" title="Mở rộng / Thu gọn" aria-label="Mở rộng">⌃</button>
+        <button class="icon-btn" id="mp-btn-close" title="Đóng trình nghe" aria-label="Đóng">✕</button>
+      </div>
+    </div>
+
+    <div class="mini-player-controls">
+      <button class="btn btn-sm btn-outline" id="mp-btn-prev" title="Chương trước">⏮</button>
+      <button class="btn btn-sm btn-outline" id="mp-btn-back15">-15s</button>
+      <button class="btn btn-sm btn-primary" id="mp-btn-playpause" style="min-width:76px;">▶ Nghe</button>
+      <button class="btn btn-sm btn-outline" id="mp-btn-fwd15">+15s</button>
+      <button class="btn btn-sm btn-outline" id="mp-btn-next" title="Chương sau">⏭</button>
+      <button class="btn btn-sm btn-danger hidden" id="mp-btn-stop-build">Dừng tạo</button>
+    </div>
+
+    <div id="mp-expanded" class="mini-player-expanded hidden">
+      <div class="reader-autoscroll-row">
+        <span class="speed-label nowrap">Giọng</span>
+        <select id="mp-voice-select" class="tts-voice-select">
+          <option value="system">🔊 Giọng máy miễn phí (Mặc định - Đọc ngay, mát máy)</option>
+          <option value="diem-dam">🎙️ Điềm Đạm (Cục bộ - Khóa màn hình / WAV)</option>
+          <optgroup label="⚠️ Dùng hạn mức API (Gemini)">
+            <option value="ai:Charon">🔑 Charon (Nam trầm - Tốn API)</option>
+            <option value="ai:Rasalgethi">🔑 Rasalgethi (Nam điềm đạm - Tốn API)</option>
+          </optgroup>
+        </select>
+        <button class="btn btn-sm btn-outline nowrap" id="mp-btn-sample">Nghe thử</button>
+      </div>
+      <div class="reader-autoscroll-row">
+        <span class="speed-label nowrap">Tốc độ</span>
+        <input type="range" id="mp-rate" min="0.7" max="1.8" step="0.1" value="1.0" />
+        <span id="mp-rate-val" class="small muted nowrap">1.0×</span>
+      </div>
+      <div class="reader-autoscroll-row">
+        <span class="speed-label nowrap">⏰ Hẹn giờ</span>
+        <select id="mp-sleep-timer" class="tts-voice-select" style="flex:1;">
+          <option value="0">Tắt hẹn giờ</option>
+          <option value="15">15 phút</option>
+          <option value="30">30 phút</option>
+          <option value="45">45 phút</option>
+          <option value="60">60 phút</option>
+          <option value="chapter">Hết chương này</option>
+        </select>
+        <span id="mp-sleep-badge" class="small sleep-badge hidden"></span>
+      </div>
+      <div class="mini-player-meta small muted" id="mp-metrics-text"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: NEW / EDIT NOVEL + COVER + CATEGORY -->
   <div id="modal-novel" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop"></div>
     <div class="modal-content">
@@ -297,19 +372,55 @@
           <input type="text" id="novel-title-input" placeholder="Ví dụ: Phàm Nhân Tu Tiên" />
         </div>
         <div class="form-group">
+          <label for="novel-category-input">Phân loại kệ sách</label>
+          <select id="novel-category-input">
+            <option value="reading">Đang đọc</option>
+            <option value="later">Đọc sau</option>
+            <option value="done">Hoàn thành</option>
+          </select>
+        </div>
+        <div class="form-group">
           <label for="novel-genre-input">Thể loại / Văn phong dịch</label>
           <select id="novel-genre-input">
-            <option value="tien-hiep">Tiên hiệp / Huyền huyễn (Hán Việt mượt, trang trọng)</option>
-            <option value="kiem-hiep">Kiếm hiệp / Cổ trang (Khí chất giang hồ)</option>
-            <option value="do-thi">Đô thị / Hiện đại (Tự nhiên, đời thường)</option>
-            <option value="ngon-tinh">Ngôn tình / Lãng mạn (Nhẹ nhàng, truyền cảm)</option>
-            <option value="sat-nghia">Tự nhiên / Sát nghĩa (Giữ nguyên ý gốc)</option>
+            <option value="tien-hiep">Tiên hiệp / Huyền huyễn</option>
+            <option value="kiem-hiep">Kiếm hiệp / Cổ trang</option>
+            <option value="do-thi">Đô thị / Hiện đại</option>
+            <option value="ngon-tinh">Ngôn tình / Lãng mạn</option>
+            <option value="sat-nghia">Tự nhiên / Sát nghĩa</option>
           </select>
+        </div>
+        <div class="form-group">
+          <label>Ảnh bìa truyện</label>
+          <div class="btn-row">
+            <label class="btn btn-outline btn-sm file-btn">
+              🖼️ Chọn ảnh bìa
+              <input type="file" id="novel-cover-input" accept="image/*" hidden />
+            </label>
+            <button class="btn btn-outline btn-sm" id="btn-clear-cover">Xóa ảnh</button>
+          </div>
+          <img id="novel-cover-preview" class="cover-preview hidden mt-1" alt="Xem trước bìa" />
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-danger hidden" id="btn-delete-novel">Xóa truyện</button>
+        <button class="btn btn-danger hidden" id="btn-delete-novel">Chuyển vào thùng rác</button>
         <button class="btn btn-primary" id="btn-save-novel">Lưu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: TRASH (THÙNG RÁC KHÔI PHỤC) -->
+  <div id="modal-trash" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>🗑️ Thùng rác khôi phục</h3>
+        <button class="icon-btn modal-close" data-close="modal-trash">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="trash-list" class="chapter-list"></div>
+        <div id="empty-trash" class="empty-state small">
+          <p class="muted">Thùng rác trống.</p>
+        </div>
       </div>
     </div>
   </div>
@@ -345,28 +456,28 @@
           <input type="range" id="range-para-gap" min="0.4" max="1.4" step="0.05" value="0.75" />
         </div>
         <div class="form-group">
-          <label>Độ sáng chữ (Giảm chói đêm): <span id="val-brightness">95</span>%</label>
+          <label>Độ sáng chữ: <span id="val-brightness">95</span>%</label>
           <input type="range" id="range-brightness" min="55" max="100" step="5" value="95" />
         </div>
         <div class="form-group">
           <label for="select-font-family">Kiểu chữ</label>
           <select id="select-font-family">
-            <option value="sans">Không chân (Mặc định dễ đọc)</option>
-            <option value="serif">Có chân (Giống sách giấy)</option>
+            <option value="sans">Không chân</option>
+            <option value="serif">Có chân (Sách giấy)</option>
           </select>
         </div>
         <div class="form-group">
-          <label for="select-reader-padding">Lề ngang trang sách</label>
+          <label for="select-reader-padding">Lề ngang</label>
           <select id="select-reader-padding">
-            <option value="narrow">Hẹp (Chữ rộng tối đa)</option>
-            <option value="normal">Vừa (Mặc định)</option>
-            <option value="wide">Rộng (Thoáng mắt kiểu sách in)</option>
+            <option value="narrow">Hẹp</option>
+            <option value="normal">Vừa</option>
+            <option value="wide">Rộng</option>
           </select>
         </div>
         <div class="form-group">
           <label class="autonext-toggle">
             <input type="checkbox" id="chk-text-indent" />
-            <span>Thụt đầu dòng mỗi đoạn (Kiểu sách giấy)</span>
+            <span>Thụt đầu dòng mỗi đoạn</span>
           </label>
         </div>
       </div>
@@ -383,50 +494,61 @@
       </div>
       <div class="modal-body">
         <div class="form-group">
-          <label for="setting-api-key">Gemini API Key</label>
+          <label for="setting-api-key">Gemini API Key (Tùy chọn)</label>
           <input type="password" id="setting-api-key" placeholder="AIzaSy..." autocomplete="off" />
-          <p class="muted small">Lưu cục bộ trên trình duyệt của bạn, chỉ gửi trực tiếp tới Google Gemini.</p>
+          <p class="muted small">Lưu cục bộ, không bao giờ xuất ra file sao lưu.</p>
         </div>
         <div class="form-group">
-          <label for="setting-model">Model Gemini</label>
+          <label for="setting-model">Model dịch chữ Gemini</label>
           <select id="setting-model">
-            <option value="gemini-3.5-flash">gemini-3.5-flash (Khuyên dùng - Nhanh, mượt)</option>
-            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Siêu nhanh, tiết kiệm)</option>
-            <option value="gemini-flash-latest">gemini-flash-latest (Tự động bản Flash mới nhất)</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Tiết kiệm nhất)</option>
+            <option value="gemini-3.5-flash">gemini-3.5-flash (Mượt)</option>
             <option value="custom">Tự nhập tên model...</option>
           </select>
-          <input type="text" id="setting-custom-model" class="mt-1 hidden" placeholder="Nhập tên model (VD: gemini-3.5-flash)" />
+          <input type="text" id="setting-custom-model" class="mt-1 hidden" placeholder="Nhập tên model" />
         </div>
         <div class="form-group">
-          <label for="setting-custom-prompt">Yêu cầu thêm cho AI (Tùy chọn)</label>
-          <textarea id="setting-custom-prompt" rows="3" placeholder="VD: Không tóm tắt, giữ nguyên xưng hô huynh/muội, bỏ các câu quảng cáo cuối chương..."></textarea>
+          <label for="setting-gemini-tts-limit">Giới hạn lượt giọng Gemini mỗi ngày (0 = Khóa tạo mới)</label>
+          <input type="number" id="setting-gemini-tts-limit" min="0" max="100" value="0" />
         </div>
         <div class="form-group">
           <label class="autonext-toggle">
-            <input type="checkbox" id="setting-pretranslate" checked />
-            <span>⚡ Tự dịch ngầm chương kế tiếp khi đang đọc</span>
+            <input type="checkbox" id="setting-pregen-audio" />
+            <span>Tạo trước âm thanh chương sau (Tắt mặc định để đỡ nóng máy)</span>
           </label>
-          <p class="muted small">Khi bạn đọc tới 25% chương hiện tại, app tự dịch sẵn chương tiếp theo để bấm sang là đọc ngay không phải chờ.</p>
         </div>
         <div class="form-group">
-          <label for="setting-cloud-url">Link đồng bộ Cloud (library.json)</label>
-          <input type="text" id="setting-cloud-url" placeholder="./data/library.json" />
-          <p class="muted small">Mặc định <code>./data/library.json</code> (tự đồng bộ khi host trên GitHub Pages). Không làm mất vị trí đọc dở trên điện thoại.</p>
+          <label class="autonext-toggle">
+            <input type="checkbox" id="setting-pretranslate" />
+            <span>⚡ Tự dịch ngầm chương kế tiếp</span>
+          </label>
+        </div>
+        <div class="form-group">
+          <label for="setting-catalog-url">Link chỉ mục GitHub (catalog.json)</label>
+          <input type="text" id="setting-catalog-url" placeholder="./data/catalog.json" />
+        </div>
+        <hr class="divider" />
+        <div class="form-group">
+          <label>Bộ nhớ âm thanh tạm (Giới hạn 240 MB)</label>
+          <div class="btn-row" style="align-items:center;">
+            <span id="audio-cache-usage" class="small muted">Đang tính...</span>
+            <button class="btn btn-outline btn-sm" id="btn-clear-audio-cache">🧹 Dọn âm thanh tạm</button>
+          </div>
         </div>
         <hr class="divider" />
         <div class="form-group">
           <label>Đồng bộ tiến độ 2 chiều qua GitHub Gist (Tùy chọn)</label>
-          <input type="text" id="setting-gist-id" placeholder="Gist ID (VD: a1b2c3d4...)" class="mt-1" />
-          <input type="password" id="setting-gist-token" placeholder="GitHub Token (chỉ cần quyền gist)" class="mt-1" autocomplete="off" />
+          <input type="text" id="setting-gist-id" placeholder="Gist ID" class="mt-1" />
+          <input type="password" id="setting-gist-token" placeholder="GitHub Token (chỉ quyền gist)" class="mt-1" autocomplete="off" />
           <div class="btn-row mt-1">
-            <button class="btn btn-outline btn-sm" id="btn-gist-pull">⬇️ Kéo tiến độ về</button>
-            <button class="btn btn-outline btn-sm" id="btn-gist-push">⬆️ Đẩy tiến độ lên</button>
+            <button class="btn btn-outline btn-sm" id="btn-gist-pull">⬇️ Kéo tiến độ</button>
+            <button class="btn btn-outline btn-sm" id="btn-gist-push">⬆️ Đẩy tiến độ</button>
           </div>
-          <p class="muted small">Giúp đồng bộ chương đang đọc, % cuộn và từ điển giữa 2 điện thoại khác nhau.</p>
         </div>
         <hr class="divider" />
         <div class="form-group">
-          <label>Sao lưu & Khôi phục dữ liệu</label>
+          <label>Sao lưu &amp; Khôi phục dữ liệu cá nhân</label>
+          <p class="muted small">Xuất truyện thủ công, bản dịch, tiến độ, đánh dấu, ghi chú, từ điển &amp; ảnh (không chứa API Key/Token hay âm thanh tạm).</p>
           <div class="btn-row">
             <button class="btn btn-outline btn-sm" id="btn-export-backup">⬇️ Xuất sao lưu (.json)</button>
             <label class="btn btn-outline btn-sm file-btn">
@@ -442,6 +564,7 @@
     </div>
   </div>
 
+  <script src="./speech.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
